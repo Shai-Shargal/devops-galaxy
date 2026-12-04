@@ -24,7 +24,7 @@ interface ServicesProps {
   selectedService: Service | null
   selectService: (serviceId: string) => void
   clearSelection: () => void
-  updateService: (serviceId: string, updates: Partial<Service>) => void
+  updateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
   getDependencies: (serviceId: string) => Service[]
   getDependents: (serviceId: string) => Service[]
 }

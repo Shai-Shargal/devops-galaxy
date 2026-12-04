@@ -73,6 +73,16 @@ function buildServiceData(
 }
 
 /**
+ * Log a failed data-layer call, then re-throw so the caller can show feedback
+ * for that one action without blanking the whole galaxy the way the
+ * load-time `error` state does.
+ */
+function reportAndRethrow(err: unknown, context: string): never {
+  handleErrorWithMessage(err instanceof Error ? err : new Error(String(err)), context)
+  throw err
+}
+
+/**
  * Custom hook for services state and operations
  *
  * Returns:
@@ -125,16 +135,20 @@ export function useServices(): UseServicesReturn {
     setSelectedService(null)
   }, [])
 
-  // Update a service
-  const updateService = useCallback((serviceId: string, updates: Partial<Service>): void => {
-    setServices((prevServices) =>
-      prevServices.map((s) => (s.id === serviceId ? { ...s, ...updates } : s))
-    )
-    // If the selected service was updated, update selection too
-    if (selectedService?.id === serviceId) {
-      setSelectedService((prev) => (prev ? { ...prev, ...updates } : null))
-    }
-  }, [selectedService])
+  // Update a service via the data layer
+  const updateService = useCallback(
+    async (serviceId: string, updates: Partial<Service>): Promise<void> => {
+      try {
+        const updated = await serviceRepository.updateService(serviceId, updates)
+        setServices((prev) => prev.map((s) => (s.id === serviceId ? updated : s)))
+        // Keep the open detail panel in sync with the saved service
+        setSelectedService((prev) => (prev?.id === serviceId ? updated : prev))
+      } catch (err) {
+        reportAndRethrow(err, 'useServices:updateService')
+      }
+    },
+    []
+  )
 
   // Add a new service via the data layer (repository assigns id + position)
   const addService = useCallback(async (newService: NewServiceInput): Promise<void> => {
@@ -142,26 +156,20 @@ export function useServices(): UseServicesReturn {
       const created = await serviceRepository.addService(buildServiceData(newService))
       setServices((prev) => [...prev, created])
     } catch (err) {
-      handleErrorWithMessage(
-        err instanceof Error ? err : new Error(String(err)),
-        'useServices:addService'
-      )
-      // Re-throw so the caller (e.g. the modal) can show feedback without
-      // blanking the whole galaxy the way the load-time `error` state does.
-      throw err
+      reportAndRethrow(err, 'useServices:addService')
     }
   }, [])
 
-  // Delete a service
-  const deleteService = useCallback(
-    (serviceId: string): void => {
+  // Delete a service via the data layer
+  const deleteService = useCallback(async (serviceId: string): Promise<void> => {
+    try {
+      await serviceRepository.deleteService(serviceId)
       setServices((prev) => prev.filter((s) => s.id !== serviceId))
-      if (selectedService?.id === serviceId) {
-        setSelectedService(null)
-      }
-    },
-    [selectedService]
-  )
+      setSelectedService((prev) => (prev?.id === serviceId ? null : prev))
+    } catch (err) {
+      reportAndRethrow(err, 'useServices:deleteService')
+    }
+  }, [])
 
   // Get service by ID
   const getServiceById = useCallback(

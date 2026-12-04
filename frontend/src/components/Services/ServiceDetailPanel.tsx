@@ -13,6 +13,7 @@
  */
 
 import { useState, FC, Dispatch, SetStateAction } from 'react'
+import { getUserMessage } from '../../errors'
 import type {
   Service,
   ServiceStatus,
@@ -62,7 +63,7 @@ interface ServiceDetailPanelProps {
   dependencies: Service[]
   dependents: Service[]
   onClose: () => void
-  onUpdateService: (serviceId: string, updates: Partial<Service>) => void
+  onUpdateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
 }
 
 /**
@@ -79,6 +80,8 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
 }) => {
   const [isEditMode, setIsEditMode] = useState<boolean>(false)
   const [editData, setEditData] = useState<EditData | null>(null)
+  const [saving, setSaving] = useState<boolean>(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const statusText = STATUS_TEXT[service.status] || 'Unknown'
   const latestRun = service.pipeline?.latestRun
@@ -104,10 +107,11 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
 
   const cancelEdit = () => {
     setEditData(null)
+    setSaveError(null)
     setIsEditMode(false)
   }
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     if (!editData) return
 
     const updates: Partial<Service> = {
@@ -129,7 +133,17 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
       lastUpdate: new Date().toISOString()
     }
 
-    onUpdateService(service.id, updates)
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await onUpdateService(service.id, updates)
+    } catch (err) {
+      // Stay in edit mode so the user's changes aren't lost
+      setSaveError(getUserMessage(err instanceof Error ? err : new Error(String(err))))
+      setSaving(false)
+      return
+    }
+    setSaving(false)
     setEditData(null)
     setIsEditMode(false)
   }
@@ -242,10 +256,11 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
       {/* Edit Actions */}
       {isEditMode && (
         <div className="edit-actions">
-          <button className="btn-save" onClick={saveEdit}>
-            Save Changes
+          {saveError && <span className="save-error">{saveError}</span>}
+          <button className="btn-save" onClick={saveEdit} disabled={saving}>
+            {saving ? 'Saving…' : 'Save Changes'}
           </button>
-          <button className="btn-cancel" onClick={cancelEdit}>
+          <button className="btn-cancel" onClick={cancelEdit} disabled={saving}>
             Cancel
           </button>
         </div>

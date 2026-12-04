@@ -128,9 +128,9 @@ export interface UseServicesReturn {
   clearSelection: () => void
 
   // CRUD methods
-  updateService: (serviceId: string, updates: Partial<Service>) => void
+  updateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
   addService: (newService: NewServiceInput) => Promise<void>
-  deleteService: (serviceId: string) => void
+  deleteService: (serviceId: string) => Promise<void>
 
   // Query methods
   getServiceById: (serviceId: string) => Service | undefined
