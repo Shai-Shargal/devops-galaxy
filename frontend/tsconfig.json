@@ -20,18 +20,27 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
 
-    /* Path aliases (Vite + TypeScript) */
-    "baseUrl": ".",
+    /* Path aliases (mirrors vite.config.ts; paths resolve relative to this file).
+       Each alias needs a bare entry for `import x from '@alias'` and a `/*` entry for subpaths. */
     "paths": {
       "@/*": ["./src/*"],
+      "@components": ["./src/components"],
       "@components/*": ["./src/components/*"],
+      "@hooks": ["./src/hooks"],
       "@hooks/*": ["./src/hooks/*"],
+      "@utils": ["./src/utils"],
       "@utils/*": ["./src/utils/*"],
+      "@data": ["./src/data"],
       "@data/*": ["./src/data/*"],
+      "@types": ["./src/types"],
       "@types/*": ["./src/types/*"],
+      "@services": ["./src/services"],
       "@services/*": ["./src/services/*"],
+      "@config": ["./src/config"],
       "@config/*": ["./src/config/*"],
+      "@errors": ["./src/errors"],
       "@errors/*": ["./src/errors/*"],
+      "@validation": ["./src/validation"],
       "@validation/*": ["./src/validation/*"]
     }
   },

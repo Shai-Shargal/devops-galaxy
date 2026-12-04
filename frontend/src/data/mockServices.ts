@@ -11,7 +11,7 @@
  * Users can edit mock pipeline data to experiment with different scenarios.
  */
 
-import type { Service, Stages, ServiceStatus as StageStatusType, StageStatus } from '../types'
+import type { Service, Stages, ServiceStatus as StageStatusType } from '../types'
 
 /**
  * Generate deterministic random number based on a string

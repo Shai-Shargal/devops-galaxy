@@ -12,8 +12,16 @@
  * - Toggle edit mode
  */
 
-import { useState, FC } from 'react'
-import type { Service } from '../../types'
+import { useState, FC, Dispatch, SetStateAction } from 'react'
+import type {
+  Service,
+  ServiceStatus,
+  StageStatus,
+  Stages,
+  PipelineStage,
+  LatestRun,
+  LastCommit
+} from '../../types'
 
 /**
  * Status text mapping
@@ -23,6 +31,28 @@ const STATUS_TEXT: Record<string, string> = {
   orange: 'Running',
   red: 'Failed'
 }
+
+/**
+ * Service health implied by the result of the latest pipeline run
+ */
+const SERVICE_STATUS_BY_RUN: Record<StageStatus, ServiceStatus> = {
+  passed: 'green',
+  running: 'orange',
+  failed: 'red',
+  skipped: 'green'
+}
+
+/**
+ * Working copy of the pipeline fields while the user is editing
+ */
+interface EditData {
+  branch: string
+  status: StageStatus
+  commitMessage: string
+  stages: Stages
+}
+
+type EditDataSetter = Dispatch<SetStateAction<EditData | null>>
 
 /**
  * Props for ServiceDetailPanel component
@@ -48,7 +78,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
   onUpdateService
 }) => {
   const [isEditMode, setIsEditMode] = useState<boolean>(false)
-  const [editData, setEditData] = useState<Partial<Service> | null>(null)
+  const [editData, setEditData] = useState<EditData | null>(null)
 
   const statusText = STATUS_TEXT[service.status] || 'Unknown'
   const latestRun = service.pipeline?.latestRun
@@ -60,8 +90,9 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
       branch: latestRun?.branch || 'main',
       status: latestRun?.status || 'passed',
       commitMessage: lastCommit?.message || '',
+      // Deep copy: edits must not touch the live service until saved
       stages: latestRun?.stages
-        ? { ...latestRun.stages }
+        ? structuredClone(latestRun.stages)
         : {
             build: { status: 'passed', duration: 300 },
             test: { status: 'passed', duration: 600 },
@@ -77,8 +108,9 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
   }
 
   const saveEdit = () => {
-    const updatedService = {
-      ...service,
+    if (!editData) return
+
+    const updates: Partial<Service> = {
       pipeline: {
         ...service.pipeline,
         latestRun: {
@@ -93,16 +125,11 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
         }
       },
       // Update service status based on pipeline result
-      status:
-        editData.status === 'failed'
-          ? 'red'
-          : editData.status === 'running'
-            ? 'orange'
-            : 'green',
+      status: SERVICE_STATUS_BY_RUN[editData.status],
       lastUpdate: new Date().toISOString()
     }
 
-    onUpdateService(service.id, updatedService)
+    onUpdateService(service.id, updates)
     setEditData(null)
     setIsEditMode(false)
   }
@@ -171,7 +198,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
               <textarea
                 value={editData.commitMessage}
                 onChange={(e) => setEditData({ ...editData, commitMessage: e.target.value })}
-                rows="3"
+                rows={3}
               />
             </div>
           </section>
@@ -230,18 +257,33 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
 /**
  * PipelineSection - Read or edit view of pipeline
  */
-function PipelineSection({ isEditMode, editData, setEditData, latestRun }) {
+interface PipelineSectionProps {
+  isEditMode: boolean
+  editData: EditData | null
+  setEditData: EditDataSetter
+  latestRun: LatestRun
+}
+
+function PipelineSection({ isEditMode, editData, setEditData, latestRun }: PipelineSectionProps) {
+  const updateStage = (name: keyof Stages, patch: Partial<PipelineStage>): void => {
+    setEditData((prev) =>
+      prev
+        ? { ...prev, stages: { ...prev.stages, [name]: { ...prev.stages[name], ...patch } } }
+        : prev
+    )
+  }
+
   return (
     <section className="detail-section">
       <h3>Latest Pipeline {isEditMode && <span className="edit-badge">Editing</span>}</h3>
 
-      {isEditMode ? (
+      {isEditMode && editData ? (
         <div className="edit-mode">
           <div className="form-group">
             <label>Pipeline Result</label>
             <select
               value={editData.status}
-              onChange={(e) => setEditData({ ...editData, status: e.target.value })}
+              onChange={(e) => setEditData({ ...editData, status: e.target.value as StageStatus })}
             >
               <option value="passed">✓ Passed</option>
               <option value="running">⏳ Running</option>
@@ -260,16 +302,12 @@ function PipelineSection({ isEditMode, editData, setEditData, latestRun }) {
 
           <div className="form-group">
             <label>Stages</label>
-            {Object.entries(editData.stages).map(([stageName, stageData]) => (
+            {(Object.entries(editData.stages) as [keyof Stages, PipelineStage][]).map(([stageName, stageData]) => (
               <div key={stageName} className="stage-edit">
                 <span className="stage-name">{stageName.charAt(0).toUpperCase() + stageName.slice(1)}</span>
                 <select
                   value={stageData.status}
-                  onChange={(e) => {
-                    const updatedStages = { ...editData.stages }
-                    updatedStages[stageName].status = e.target.value
-                    setEditData({ ...editData, stages: updatedStages })
-                  }}
+                  onChange={(e) => updateStage(stageName, { status: e.target.value as StageStatus })}
                 >
                   <option value="passed">✓ Passed</option>
                   <option value="failed">✕ Failed</option>
@@ -281,11 +319,9 @@ function PipelineSection({ isEditMode, editData, setEditData, latestRun }) {
                     type="number"
                     min="0"
                     value={stageData.duration}
-                    onChange={(e) => {
-                      const updatedStages = { ...editData.stages }
-                      updatedStages[stageName].duration = parseInt(e.target.value)
-                      setEditData({ ...editData, stages: updatedStages })
-                    }}
+                    onChange={(e) =>
+                      updateStage(stageName, { duration: Math.max(0, Number.parseInt(e.target.value, 10) || 0) })
+                    }
                   />
                   <span>seconds</span>
                 </div>
@@ -332,7 +368,7 @@ function PipelineSection({ isEditMode, editData, setEditData, latestRun }) {
 /**
  * CommitSection - Display last commit info
  */
-function CommitSection({ lastCommit }) {
+function CommitSection({ lastCommit }: { lastCommit: LastCommit }) {
   return (
     <section className="detail-section">
       <h3>Last Commit</h3>
