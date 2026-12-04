@@ -95,7 +95,7 @@ job is still listed under `jobs` so nothing is hidden.
 Implemented (details in [`docs/06-api-design.md`](../docs/06-api-design.md)):
 
 - `GET /api/health`
-- `GET /api/services`
+- `GET /api/services` (add `?include=pipeline` to embed each service's pipeline: one request instead of one per service; every item also lists `dependsOn`)
 - `GET /api/services/:id`
 - `GET /api/services/:id/pipeline`
 

@@ -2,6 +2,7 @@
  * /api/services routes (see docs/06-api-design.md).
  *
  *   GET /api/services               list with current status
+ *                                   (?include=pipeline embeds each pipeline)
  *   GET /api/services/:id           service metadata
  *   GET /api/services/:id/pipeline  latest pipeline details
  *
@@ -24,6 +25,10 @@ export function createServicesRouter({ registry, aggregator }) {
   }
 
   router.get('/', (req, res) => {
+    // ?include=pipeline[,...] — one request instead of one per service
+    const includes = [req.query.include ?? []].flat().flatMap((v) => String(v).split(','))
+    const includePipeline = includes.includes('pipeline')
+
     const services = registry.all().map((service) => {
       const view = aggregator.view(service.id)
       const commit = view.pipeline?.lastCommit
@@ -35,9 +40,11 @@ export function createServicesRouter({ registry, aggregator }) {
         repository: service.repository,
         documentation: service.documentation,
         dataSource: service.dataSource,
+        dependsOn: service.dependsOn,
         status: view.status,
         lastUpdated: view.fetchedAt,
         lastCommit: commit ? { hash: commit.hash, message: commit.message } : null,
+        ...(includePipeline && { pipeline: view.pipeline }),
         ...(view.stale && { stale: true }),
         ...(view.error && { error: view.error.message })
       }

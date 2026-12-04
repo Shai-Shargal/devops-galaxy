@@ -74,6 +74,34 @@ describe('GET /api/services', () => {
     assert.equal(stale.status, 'red')
   })
 
+  test('includes dependsOn on every item', async () => {
+    const body = await (await api('/api/services')).json()
+    assert.deepEqual(body.services.find((s) => s.id === 'ok').dependsOn, ['bad'])
+    assert.deepEqual(body.services.find((s) => s.id === 'stale').dependsOn, [])
+  })
+
+  test('omits pipelines by default (the list stays light)', async () => {
+    const body = await (await api('/api/services')).json()
+    assert.ok(body.services.every((s) => !('pipeline' in s)))
+  })
+
+  test('?include=pipeline embeds each pipeline, or null when there is none', async () => {
+    const body = await (await api('/api/services?include=pipeline')).json()
+    const byId = Object.fromEntries(body.services.map((s) => [s.id, s]))
+    assert.equal(byId.ok.pipeline.status, 'green')
+    assert.equal(byId.stale.pipeline.status, 'red')
+    assert.equal(byId.norun.pipeline, null)
+    assert.equal(byId.bad.pipeline, null)
+    assert.equal(byId.pending.pipeline, null)
+  })
+
+  test('?include accepts a comma-separated list and ignores unknown values', async () => {
+    const withBoth = await (await api('/api/services?include=foo,pipeline')).json()
+    assert.ok(withBoth.services.every((s) => 'pipeline' in s))
+    const unknownOnly = await (await api('/api/services?include=foo')).json()
+    assert.ok(unknownOnly.services.every((s) => !('pipeline' in s)))
+  })
+
   test('services that could not be fetched are listed as unknown', async () => {
     const body = await (await api('/api/services')).json()
     const bad = body.services.find((s) => s.id === 'bad')
