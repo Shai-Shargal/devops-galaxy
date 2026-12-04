@@ -1,0 +1,126 @@
+/**
+ * Service registry — the list of services DevOps Galaxy tracks.
+ *
+ * Loaded once from data/services.json and validated up front, so a typo in
+ * the config fails at startup with a clear message instead of surfacing as
+ * a confusing runtime error later.
+ */
+
+import { readFileSync } from 'node:fs'
+
+const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/
+// GitHub "owner/repo": letters, digits, '.', '_' and '-'
+const GITHUB_REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+// A workflow file name ("ci.yml") or numeric workflow id
+const WORKFLOW_PATTERN = /^[A-Za-z0-9_.-]+$/
+
+function requireString(service, field, where) {
+  const value = service[field]
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new Error(`${where}: "${field}" is required and must be a non-empty string`)
+  }
+  return value.trim()
+}
+
+function optionalString(service, field, where) {
+  const value = service[field]
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') {
+    throw new Error(`${where}: "${field}" must be a string`)
+  }
+  return value.trim()
+}
+
+/**
+ * Validate raw parsed JSON and return normalized service definitions.
+ * `supportedSources` is the set of dataSource values that have an adapter.
+ */
+export function parseServices(raw, { supportedSources }) {
+  if (!raw || !Array.isArray(raw.services)) {
+    throw new Error('services config must be an object with a "services" array')
+  }
+
+  const services = raw.services.map((entry, index) => {
+    if (!entry || typeof entry !== 'object') {
+      throw new Error(`services[${index}] must be an object`)
+    }
+    const id = requireString(entry, 'id', `services[${index}]`)
+    const where = `service "${id}"`
+
+    if (!ID_PATTERN.test(id)) {
+      throw new Error(`${where}: "id" must be lowercase letters, digits and dashes`)
+    }
+
+    const dataSource = requireString(entry, 'dataSource', where)
+    if (!supportedSources.includes(dataSource)) {
+      throw new Error(
+        `${where}: dataSource "${dataSource}" is not supported (supported: ${supportedSources.join(', ')})`
+      )
+    }
+
+    const dataSourceId = requireString(entry, 'dataSourceId', where)
+    if (dataSource === 'github' && !GITHUB_REPO_PATTERN.test(dataSourceId)) {
+      throw new Error(`${where}: dataSourceId must look like "owner/repo" (got "${dataSourceId}")`)
+    }
+
+    const workflow = optionalString(entry, 'workflow', where)
+    if (workflow !== undefined && !WORKFLOW_PATTERN.test(workflow)) {
+      throw new Error(`${where}: "workflow" must be a workflow file name like "ci.yml"`)
+    }
+
+    const dependsOn = entry.dependsOn ?? []
+    if (!Array.isArray(dependsOn) || dependsOn.some((d) => typeof d !== 'string')) {
+      throw new Error(`${where}: "dependsOn" must be an array of service ids`)
+    }
+
+    return {
+      id,
+      name: requireString(entry, 'name', where),
+      description: optionalString(entry, 'description', where) ?? '',
+      team: requireString(entry, 'team', where),
+      repository:
+        optionalString(entry, 'repository', where) ??
+        (dataSource === 'github' ? `https://github.com/${dataSourceId}` : ''),
+      documentation: optionalString(entry, 'documentation', where) ?? '',
+      dataSource,
+      dataSourceId,
+      branch: optionalString(entry, 'branch', where) ?? 'main',
+      workflow,
+      dependsOn
+    }
+  })
+
+  const ids = new Set()
+  for (const service of services) {
+    if (ids.has(service.id)) throw new Error(`duplicate service id "${service.id}"`)
+    ids.add(service.id)
+  }
+  for (const service of services) {
+    for (const dep of service.dependsOn) {
+      if (!ids.has(dep)) {
+        throw new Error(`service "${service.id}": dependsOn references unknown service "${dep}"`)
+      }
+    }
+  }
+
+  return services
+}
+
+export function createServiceRegistry(services) {
+  const byId = new Map(services.map((s) => [s.id, s]))
+  return {
+    all: () => [...services],
+    get: (id) => byId.get(id),
+    size: services.length
+  }
+}
+
+export function loadServiceRegistry(file, options) {
+  let raw
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'))
+  } catch (err) {
+    throw new Error(`Could not read services config "${file}": ${err.message}`, { cause: err })
+  }
+  return createServiceRegistry(parseServices(raw, options))
+}

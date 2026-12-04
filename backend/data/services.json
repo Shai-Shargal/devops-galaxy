@@ -1,0 +1,35 @@
+{
+  "services": [
+    {
+      "id": "vite",
+      "name": "Vite",
+      "description": "Frontend build tool",
+      "team": "Frontend Tooling",
+      "dataSource": "github",
+      "dataSourceId": "vitejs/vite",
+      "branch": "main",
+      "workflow": "ci.yml"
+    },
+    {
+      "id": "express",
+      "name": "Express",
+      "description": "Node.js web framework",
+      "team": "Backend Frameworks",
+      "dataSource": "github",
+      "dataSourceId": "expressjs/express",
+      "branch": "master",
+      "workflow": "ci.yml"
+    },
+    {
+      "id": "fastify",
+      "name": "Fastify",
+      "description": "Fast Node.js web framework",
+      "team": "Backend Frameworks",
+      "dataSource": "github",
+      "dataSourceId": "fastify/fastify",
+      "branch": "main",
+      "workflow": "ci.yml",
+      "dependsOn": ["express"]
+    }
+  ]
+}

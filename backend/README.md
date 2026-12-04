@@ -1,38 +1,123 @@
 # DevOps Galaxy Backend
 
-Backend API service for DevOps Galaxy (not yet implemented).
+Express API that aggregates CI/CD pipeline status for the services listed in
+[`data/services.json`](data/services.json). Today it supports **GitHub Actions**;
+Jenkins and GitLab are planned (see `docs/04-architecture.md`).
 
-## Directory Structure
+## Run it
+
+Requires Node >= 22.9.
+
+```bash
+cd backend
+npm install
+cp .env.example .env     # optional; every setting has a default
+npm run dev              # http://localhost:3000, restarts on file changes
+npm test                 # unit + HTTP tests, no network needed
+```
+
+Check it works:
+
+```bash
+curl localhost:3000/api/health
+curl localhost:3000/api/services
+curl localhost:3000/api/services/vite/pipeline
+```
+
+## Configuration
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `PORT` | `3000` | |
+| `GITHUB_TOKEN` | _unset_ | Optional for public repos, required for private ones. Read-only access is enough. |
+| `REFRESH_INTERVAL` | `30000` with a token, `300000` without | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
+| `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API. |
+| `SERVICES_FILE` | `data/services.json` | Path to the service registry. |
+| `GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise. |
+
+## Tracking a service
+
+Add an entry to `data/services.json` (the checked-in entries are public repos
+included as working samples; replace them with your own):
+
+```json
+{
+  "id": "payments",
+  "name": "Payments",
+  "team": "Payments Team",
+  "dataSource": "github",
+  "dataSourceId": "my-org/payments",
+  "branch": "main",
+  "workflow": "ci.yml",
+  "dependsOn": ["api"]
+}
+```
+
+`id`, `name`, `team`, `dataSource` and `dataSourceId` are required. The file is
+validated at startup, so mistakes fail fast with a clear message.
+
+**Set `workflow`.** Without it, the newest run of *any* workflow counts, so a
+labeler or a nightly job can decide your service's colour. Name the workflow
+file that represents CI health.
+
+## How status is decided
+
+For the configured branch, the newest workflow run that says something about
+health wins:
+
+| Run | Status |
+|-----|--------|
+| queued / in progress | `orange` |
+| success | `green` |
+| failure, timed out, startup failure, action required | `red` |
+| cancelled, skipped, neutral | ignored, look at the next older run |
+| no usable runs | `unknown` |
+
+Pull-request runs and runs from forks are ignored: a failing PR from an outside
+contributor must not turn your service red.
+
+Jobs are grouped into `build` / `test` / `deploy` stages by name (for example
+`test (node 20)` is `test`). Stages with no matching job are omitted, and every
+job is still listed under `jobs` so nothing is hidden.
+
+## Behavior under failure
+
+- A failed refresh never discards good data: the last pipeline keeps being served,
+  marked `"stale": true` with the error message.
+- On a GitHub rate limit, all refreshing pauses until the reset time
+  (visible as `rateLimitedUntil` in `/api/health`).
+- Completed runs never change, so their jobs are fetched once and reused.
+- A service that has never been fetched successfully is listed with
+  `status: "unknown"` and an `error`, rather than failing the whole list.
+
+## Endpoints
+
+Implemented (details in [`docs/06-api-design.md`](../docs/06-api-design.md)):
+
+- `GET /api/health`
+- `GET /api/services`
+- `GET /api/services/:id`
+- `GET /api/services/:id/pipeline`
+
+Not yet implemented: `GET /api/dependencies`, `POST /api/refresh`, the Jenkins
+adapter, persistence (state lives in memory and is rebuilt on start).
+
+## Layout
 
 ```
-backend/
-├── src/
-│   ├── routes/            (API endpoints)
-│   ├── services/          (Business logic)
-│   ├── adapters/          (CI/CD platform integrations)
-│   └── app.js             (Express setup)
-├── data/
-│   └── services.json      (Service configuration)
-├── package.json           (Dependencies)
-└── .env.example           (Environment variables)
+src/
+├── server.js                    entry point: wiring, listen, graceful shutdown
+├── app.js                       Express app factory (CORS, routes, error handling)
+├── config.js                    environment -> config
+├── errors.js                    HttpError, AdapterError, RateLimitError
+├── routes/services.js           /api/services routes
+├── services/
+│   ├── serviceRegistry.js       load + validate data/services.json
+│   ├── pipelineAggregator.js    in-memory status, refresh, stale/rate-limit handling
+│   └── dataRefresh.js           scheduler
+└── adapters/
+    ├── adapterRegistry.js       dataSource -> adapter
+    ├── githubAdapter.js         HTTP: runs + jobs, auth, rate limits, jobs cache
+    └── githubMapping.js         pure: run/job -> status, stages, pipeline shape
+tests/                           node:test, one file per module
 ```
-
-## Status
-
-🚧 **Not yet implemented**
-
-The backend will be developed in future phases:
-- Phase 2+: Express.js API setup
-- Phase 3+: Service registry and aggregator
-- Phase 4+: CI/CD adapters (GitHub, Jenkins, etc.)
-- Phase 5+: Database integration
-
-## Current Phase
-
-The frontend (React + Vite + GalaxyJS) is complete and running.
-
-The backend will be built incrementally once the frontend is validated.
-
----
-
-**See:** `/docs/04-architecture.md` for technical design

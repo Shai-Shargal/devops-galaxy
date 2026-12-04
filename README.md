@@ -23,14 +23,15 @@ devops-galaxy/
 │   ├── vite.config.js           (Vite config)
 │   └── node_modules/
 │
-├── backend/                     (Node.js + Express - not yet implemented)
+├── backend/                     (Node.js + Express — GitHub Actions adapter working)
 │   ├── src/
 │   │   ├── routes/              (API endpoints)
-│   │   ├── services/            (Business logic)
+│   │   ├── services/            (Registry, aggregator, scheduler)
 │   │   ├── adapters/            (CI/CD integrations)
 │   │   └── app.js               (Express setup)
 │   ├── data/
 │   │   └── services.json        (Service configuration)
+│   ├── tests/
 │   ├── package.json
 │   └── .env.example
 │
@@ -62,9 +63,10 @@ npm run dev
 
 Opens http://localhost:5173 with the GalaxyJS spiral galaxy visualization.
 
-### Full Stack (Future)
+### Backend
 
-Once backend is implemented:
+The API serves live GitHub Actions status (see [backend/README.md](backend/README.md)).
+The frontend does not consume it yet; it still runs on mock data.
 
 ```bash
 # Terminal 1: Backend
@@ -86,9 +88,11 @@ npm run dev
 - Beautiful rotating animation with particles
 - Ready for service integration
 
-**Backend:** 🚧 Not yet implemented
-- Directory structure prepared
-- Will be built incrementally in future phases
+**Backend:** 🔧 Working, not yet connected to the frontend
+- Express API with a GitHub Actions adapter, in-memory cache and scheduler
+- `GET /api/services`, `/api/services/:id`, `/api/services/:id/pipeline`, `/api/health`
+- Not yet: Jenkins adapter, `/api/dependencies`, `/api/refresh`, database
+- Next: a `realServiceRepository` in the frontend that calls this API
 
 ## Technology Stack
 

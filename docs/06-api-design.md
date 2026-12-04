@@ -39,6 +39,29 @@ In Phase 1, we're read-only (no POST/PUT/DELETE except refresh).
 
 ---
 
+## Implementation Notes (backend as built)
+
+The backend in `backend/` implements `GET /api/services`, `GET /api/services/:id` and
+`GET /api/services/:id/pipeline`, plus `GET /api/health`. Where it differs from or
+extends the spec below:
+
+- **`status` can be `"unknown"`** — never fetched yet, the repo has no usable runs, or
+  the upstream call failed and no earlier data exists. The list still returns such
+  services, with an `error` message when there is one.
+- **Stale data:** if a refresh fails but earlier data exists, that data is served with
+  `"stale": true` (list items also carry the `error`; `/pipeline` returns both).
+- **`lastUpdated`** is when the data was last fetched successfully (`null` if never).
+- **Pipeline extras:** `jobs` (every job, with its stage), `runId`, `runUrl`.
+  `stages` only includes stages that have a matching job, and durations are seconds.
+- **`GET /api/services/:id`** also returns `branch` and the optional `workflow`;
+  `createdAt` / `updatedAt` are omitted (no source for them).
+- **Pipeline errors:** 404 when the repo has no usable runs; 503 when the fetch failed
+  with no earlier data, or before the first refresh completes (with `Retry-After`).
+- **Not implemented yet:** `GET /api/dependencies`, `POST /api/refresh`, the `jenkins`
+  data source.
+
+---
+
 ## API Endpoints
 
 ### 1. GET /api/services
