@@ -8,6 +8,7 @@
 import { ServiceRepository } from './serviceRepository'
 import { NotFoundError, ConflictError } from '../errors'
 import { MOCK_SERVICES } from '../data/mockServices'
+import { SPIRAL_CONFIG } from '../config'
 import type { Service } from '../types'
 
 /**
@@ -58,12 +59,10 @@ export class MockServiceRepository extends ServiceRepository {
     // Generate unique ID
     const id = `${serviceData.name.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`
 
-    // Calculate position (simple approach - append to end)
-    const maxTheta = Math.max(...this.services.map((s) => s.position?.theta || 0))
+    // Place after the furthest existing service, wrapping around the spiral
+    const maxTheta = this.services.reduce((max, s) => Math.max(max, s.position?.theta ?? 0), 0)
     const position = {
-      theta: maxTheta + 0.6,
-      x: 0,
-      y: 0
+      theta: (maxTheta + SPIRAL_CONFIG.THETA_INCREMENT) % SPIRAL_CONFIG.MAX_THETA
     }
 
     const newService: Service = {

@@ -26,7 +26,7 @@ export interface Position {
  */
 export interface PipelineStage {
   status: StageStatus
-  duration: number  // in milliseconds
+  duration: number  // in seconds (mock data, the edit form and the "Nm" display all assume seconds)
 }
 
 /**
@@ -129,7 +129,7 @@ export interface UseServicesReturn {
 
   // CRUD methods
   updateService: (serviceId: string, updates: Partial<Service>) => void
-  addService: (newService: NewServiceInput) => void
+  addService: (newService: NewServiceInput) => Promise<void>
   deleteService: (serviceId: string) => void
 
   // Query methods

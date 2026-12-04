@@ -15,6 +15,7 @@
 
 import { useState, FC, ChangeEvent, FormEvent } from 'react'
 import type { NewServiceInput, ServiceStatus } from '../types'
+import { getUserMessage } from '../errors'
 import './AddServiceModal.css'
 
 /**
@@ -39,7 +40,7 @@ interface FormErrors {
 interface AddServiceModalProps {
   isOpen: boolean
   onClose: () => void
-  onAddService: (service: NewServiceInput) => void
+  onAddService: (service: NewServiceInput) => Promise<void>
 }
 
 /**
@@ -55,6 +56,7 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
   })
 
   const [errors, setErrors] = useState<FormErrors>({})
+  const [submitting, setSubmitting] = useState<boolean>(false)
 
   const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>): void => {
     const { name, value } = e.target
@@ -62,11 +64,12 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
       ...prev,
       [name]: value
     }))
-    // Clear error when user starts typing
-    if (errors[name]) {
+    // Clear field error (and any stale submit error) when user starts typing
+    if (errors[name] || errors.submit) {
       setErrors(prev => {
         const newErrors = { ...prev }
         delete newErrors[name]
+        delete newErrors.submit
         return newErrors
       })
     }
@@ -95,7 +98,7 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
     return newErrors
   }
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>): void => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault()
 
     const newErrors = validateForm()
@@ -104,16 +107,24 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
       return
     }
 
-    // Call parent callback with form data
-    onAddService({
-      name: formData.name.trim(),
-      team: formData.team.trim(),
-      status: formData.status
-    })
+    setSubmitting(true)
+    try {
+      await onAddService({
+        name: formData.name.trim(),
+        team: formData.team.trim(),
+        status: formData.status
+      })
+    } catch (err) {
+      // Keep the form open so the user can fix the problem (e.g. duplicate name)
+      setErrors({ submit: getUserMessage(err instanceof Error ? err : new Error(String(err))) })
+      setSubmitting(false)
+      return
+    }
 
     // Reset form and close
     setFormData({ name: '', team: '', status: 'green' })
     setErrors({})
+    setSubmitting(false)
     onClose()
   }
 
@@ -185,13 +196,15 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
             <small>You can change the status and edit pipeline data after creation</small>
           </div>
 
+          {errors.submit && <span className="error-message">{errors.submit}</span>}
+
           {/* Form Actions */}
           <div className="modal-actions">
             <button type="button" className="btn-cancel" onClick={handleCancel}>
               Cancel
             </button>
-            <button type="submit" className="btn-submit">
-              Create Service
+            <button type="submit" className="btn-submit" disabled={submitting}>
+              {submitting ? 'Creating…' : 'Create Service'}
             </button>
           </div>
         </form>

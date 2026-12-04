@@ -17,8 +17,60 @@
 import { useState, useEffect, useCallback } from 'react'
 import { serviceRepository } from '@services'
 import { handleErrorWithMessage } from '@errors'
-import { SPIRAL_CONFIG } from '@config'
-import type { Service, NewServiceInput, UseServicesReturn, ServiceStats } from '@types'
+import type { Service, NewServiceInput, Pipeline, UseServicesReturn, ServiceStats } from '@types'
+
+/**
+ * Fill in mock defaults for a new service.
+ * The repository owns identity (id) and placement (position, lastUpdate).
+ */
+function buildServiceData(
+  input: NewServiceInput
+): Omit<Service, 'id' | 'position' | 'lastUpdate'> {
+  const { status } = input
+  const now = new Date().toISOString()
+
+  const defaultPipeline: Pipeline = {
+    latestRun: {
+      number: Math.floor(Math.random() * 300) + 1,
+      branch: 'main',
+      status: status === 'green' ? 'passed' : status === 'red' ? 'failed' : 'running',
+      triggeredBy: 'Demo User',
+      triggeredAt: now,
+      completedAt: status === 'orange' ? null : now,
+      duration: status === 'orange' ? null : Math.floor(Math.random() * 1500) + 600,
+      stages: {
+        build: { status: 'passed', duration: Math.floor(Math.random() * 400) + 250 },
+        test: {
+          status: status === 'red' ? 'failed' : 'passed',
+          duration: Math.floor(Math.random() * 700) + 400
+        },
+        deploy: {
+          status: status === 'red' ? 'skipped' : 'passed',
+          duration: status === 'red' ? 0 : Math.floor(Math.random() * 600) + 300
+        }
+      }
+    },
+    lastCommit: {
+      hash: Math.random().toString(36).substring(2, 14),
+      message: 'Initial mock service commit',
+      author: 'Demo User',
+      authorEmail: 'demo@company.com',
+      url: '#',
+      pushedAt: now
+    }
+  }
+
+  return {
+    name: input.name || 'Untitled Service',
+    description: input.description || 'Mock service created for demonstration',
+    team: input.team || 'Demo Team',
+    repository: input.repository || '#',
+    dataSource: 'github',
+    dependencies: input.dependencies || [],
+    status: status || 'orange',
+    pipeline: input.pipeline || defaultPipeline
+  }
+}
 
 /**
  * Custom hook for services state and operations
@@ -84,81 +136,21 @@ export function useServices(): UseServicesReturn {
     }
   }, [selectedService])
 
-  // Add a new service with proper defaults
-  const addService = useCallback(
-    (newService: NewServiceInput): void => {
-      // Generate a theta position spread around the spiral
-      // Find the max theta from existing services and add increment
-      const maxTheta =
-        services.length > 0 ? Math.max(...services.map((s) => s.position?.theta || 0)) : 0
-      const newTheta = (maxTheta + SPIRAL_CONFIG.THETA_INCREMENT) % SPIRAL_CONFIG.MAX_THETA
-
-      // Create a unique ID - use name + timestamp to avoid duplicates
-      const serviceId =
-        newService.id ||
-        `${newService.name?.toLowerCase().replace(/\s+/g, '-') || 'service'}-${Date.now()}`
-
-      // Default pipeline data for new services
-      const defaultPipeline = {
-        latestRun: {
-          number: Math.floor(Math.random() * 300) + 1,
-          branch: 'main',
-          status:
-            newService.status === 'green'
-              ? 'passed'
-              : newService.status === 'red'
-                ? 'failed'
-                : 'running',
-          triggeredBy: 'Demo User',
-          triggeredAt: new Date().toISOString(),
-          completedAt: newService.status === 'orange' ? null : new Date().toISOString(),
-          duration: newService.status === 'orange' ? null : Math.floor(Math.random() * 1500) + 600,
-          stages: {
-            build: {
-              status: 'passed',
-              duration: Math.floor(Math.random() * 400) + 250
-            },
-            test: {
-              status: newService.status === 'red' ? 'failed' : 'passed',
-              duration: Math.floor(Math.random() * 700) + 400
-            },
-            deploy: {
-              status: newService.status === 'red' ? 'skipped' : 'passed',
-              duration:
-                newService.status === 'red' ? 0 : Math.floor(Math.random() * 600) + 300
-            }
-          }
-        },
-        lastCommit: {
-          hash: Math.random().toString(36).substring(2, 14),
-          message: 'Initial mock service commit',
-          author: 'Demo User',
-          authorEmail: 'demo@company.com',
-          url: '#',
-          pushedAt: new Date().toISOString()
-        }
-      }
-
-      const serviceWithDefaults: Service = {
-        id: serviceId,
-        name: newService.name || 'Untitled Service',
-        description: newService.description || 'Mock service created for demonstration',
-        team: newService.team || 'Demo Team',
-        repository: newService.repository || '#',
-        dataSource: 'github',
-        position: {
-          theta: newTheta
-        },
-        dependencies: newService.dependencies || [],
-        status: newService.status || 'orange',
-        lastUpdate: new Date().toISOString(),
-        pipeline: newService.pipeline || defaultPipeline
-      }
-
-      setServices((prev) => [...prev, serviceWithDefaults])
-    },
-    [services]
-  )
+  // Add a new service via the data layer (repository assigns id + position)
+  const addService = useCallback(async (newService: NewServiceInput): Promise<void> => {
+    try {
+      const created = await serviceRepository.addService(buildServiceData(newService))
+      setServices((prev) => [...prev, created])
+    } catch (err) {
+      handleErrorWithMessage(
+        err instanceof Error ? err : new Error(String(err)),
+        'useServices:addService'
+      )
+      // Re-throw so the caller (e.g. the modal) can show feedback without
+      // blanking the whole galaxy the way the load-time `error` state does.
+      throw err
+    }
+  }, [])
 
   // Delete a service
   const deleteService = useCallback(

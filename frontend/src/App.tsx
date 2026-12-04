@@ -34,8 +34,9 @@ const App: FC = () => {
   /**
    * Handle adding a new service from the modal
    */
-  const handleAddService = (newService: NewServiceInput): void => {
-    addService(newService)
+  const handleAddService = async (newService: NewServiceInput): Promise<void> => {
+    // Rejects on failure; the modal stays open and shows the error
+    await addService(newService)
     setIsAddServiceModalOpen(false)
   }
 
