@@ -30,7 +30,8 @@ import type {
 const STATUS_TEXT: Record<string, string> = {
   green: 'Healthy',
   orange: 'Running',
-  red: 'Failed'
+  red: 'Failed',
+  unknown: 'Unknown'
 }
 
 /**
@@ -56,12 +57,23 @@ interface EditData {
 type EditDataSetter = Dispatch<SetStateAction<EditData | null>>
 
 /**
+ * Human-readable duration: 24 -> "24s", 121 -> "2m 1s", 300 -> "5m"
+ */
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`
+}
+
+/**
  * Props for ServiceDetailPanel component
  */
 interface ServiceDetailPanelProps {
   service: Service
   dependencies: Service[]
   dependents: Service[]
+  readOnly: boolean
   onClose: () => void
   onUpdateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
 }
@@ -75,6 +87,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
   service,
   dependencies,
   dependents,
+  readOnly,
   onClose,
   onUpdateService
 }) => {
@@ -112,7 +125,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
   }
 
   const saveEdit = async () => {
-    if (!editData) return
+    if (!editData || !service.pipeline) return
 
     const updates: Partial<Service> = {
       pipeline: {
@@ -157,7 +170,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
           <h2>{service.name}</h2>
         </div>
         <div className="detail-actions">
-          {!isEditMode && (
+          {!isEditMode && !readOnly && (
             <button className="btn-edit" onClick={initEditMode} title="Edit pipeline data">
               ✎ Edit
             </button>
@@ -177,6 +190,12 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
             <span className="label">Status:</span>
             <span className="value">{statusText}</span>
           </div>
+          {service.error && (
+            <div className="detail-warning" role="status">
+              {service.pipeline ? 'Data may be out of date: ' : 'No pipeline data: '}
+              {service.error}
+            </div>
+          )}
           <div className="detail-row">
             <span className="label">Team:</span>
             <span className="value">{service.team}</span>
@@ -249,7 +268,9 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
 
         {/* Last Updated */}
         <div className="detail-footer">
-          <small>Last updated: {new Date(service.lastUpdate).toLocaleString()}</small>
+          <small>
+            Last updated: {service.lastUpdate ? new Date(service.lastUpdate).toLocaleString() : 'never'}
+          </small>
         </div>
       </div>
 
@@ -370,7 +391,7 @@ function PipelineSection({ isEditMode, editData, setEditData, latestRun }: Pipel
                   {stageData.status === 'running' && '⏳'}
                   {stageData.status === 'skipped' && '⊘'}
                 </span>
-                <span className="stage-duration">({Math.round(stageData.duration / 60)}m)</span>
+                <span className="stage-duration">({formatDuration(stageData.duration)})</span>
               </div>
             ))}
           </div>

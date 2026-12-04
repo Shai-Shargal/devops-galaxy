@@ -104,3 +104,25 @@ export class TimeoutError extends AppError {
     Object.setPrototypeOf(this, TimeoutError.prototype)
   }
 }
+
+/**
+ * Operation not supported because the data source is read-only
+ */
+export class ReadOnlyError extends AppError {
+  constructor(operation: string) {
+    super('READ_ONLY', `Cannot ${operation}: this data source is read-only`, { operation })
+    this.name = 'ReadOnlyError'
+    Object.setPrototypeOf(this, ReadOnlyError.prototype)
+  }
+}
+
+/**
+ * The server answered, but not with data in the shape we expect
+ */
+export class ApiResponseError extends AppError {
+  constructor(message: string) {
+    super('INVALID_RESPONSE', message)
+    this.name = 'ApiResponseError'
+    Object.setPrototypeOf(this, ApiResponseError.prototype)
+  }
+}

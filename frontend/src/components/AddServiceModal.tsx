@@ -14,7 +14,7 @@
  */
 
 import { useState, FC, ChangeEvent, FormEvent } from 'react'
-import type { NewServiceInput, ServiceStatus } from '../types'
+import type { NewServiceInput, HealthStatus } from '../types'
 import { getUserMessage } from '../errors'
 import './AddServiceModal.css'
 
@@ -24,7 +24,7 @@ import './AddServiceModal.css'
 interface FormData {
   name: string
   team: string
-  status: ServiceStatus
+  status: HealthStatus
 }
 
 /**

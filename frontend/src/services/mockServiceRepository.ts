@@ -15,6 +15,9 @@ import type { Service } from '../types'
  * Mock implementation of service repository
  */
 export class MockServiceRepository extends ServiceRepository {
+  // Editable, and the data only changes through this app
+  readonly capabilities = { readOnly: false, pollIntervalMs: null }
+
   private services: Service[] = []
 
   constructor() {

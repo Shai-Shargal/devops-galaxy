@@ -23,6 +23,11 @@ export const SPIRAL_CONFIG = {
   // How far apart to space new services on the spiral
   THETA_INCREMENT: 0.6,
 
+  // Theta spacing when laying out a whole list of services (radians).
+  // Wider than THETA_INCREMENT so a handful of services spread around the
+  // galaxy instead of bunching on one side (matches the mock data).
+  LIST_THETA_STEP: 1.4,
+
   // Maximum number of services before wrapping
   MAX_SERVICES: 50,
 

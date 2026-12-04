@@ -11,12 +11,25 @@
 import type { Service } from '../types'
 
 /**
+ * What a repository implementation supports, so the UI can adapt
+ * without knowing which implementation it has.
+ */
+export interface RepositoryCapabilities {
+  /** add/update/delete are not supported (the UI hides those controls) */
+  readOnly: boolean
+  /** How often to re-fetch because the data changes on its own; null if it never does */
+  pollIntervalMs: number | null
+}
+
+/**
  * Service Repository Interface
  *
  * All data access operations for services go through this interface.
  * Implementation can be swapped between mock and real API.
  */
 export interface IServiceRepository {
+  readonly capabilities: RepositoryCapabilities
+
   /**
    * Get all services
    */
@@ -67,6 +80,7 @@ export interface IServiceRepository {
  * Abstract base repository
  */
 export abstract class ServiceRepository implements IServiceRepository {
+  abstract readonly capabilities: RepositoryCapabilities
   abstract getServices(): Promise<Service[]>
   abstract getServiceById(id: string): Promise<Service>
   abstract addService(service: Omit<Service, 'id' | 'position' | 'lastUpdate'>): Promise<Service>

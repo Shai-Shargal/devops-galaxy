@@ -101,6 +101,8 @@ export function useServices(): UseServicesReturn {
   const [selectedService, setSelectedService] = useState<Service | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+  const { readOnly, pollIntervalMs } = serviceRepository.capabilities
 
   // Initialize services from data layer
   useEffect(() => {
@@ -123,6 +125,52 @@ export function useServices(): UseServicesReturn {
 
     loadServices()
   }, [])
+
+  // Live data sources change on their own, so re-fetch periodically.
+  // On failure keep showing the last known state and say so (refreshError),
+  // rather than blanking the galaxy or silently showing stale health.
+  useEffect(() => {
+    if (!pollIntervalMs) return
+
+    let cancelled = false
+    let inFlight = false
+
+    const refresh = async (): Promise<void> => {
+      if (inFlight || document.hidden) return
+      inFlight = true
+      try {
+        const data = await serviceRepository.getServices()
+        if (cancelled) return
+        // Keep the same array when nothing changed, to avoid pointless re-renders
+        setServices((prev) => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data))
+        setSelectedService((prev) => (prev ? (data.find((s) => s.id === prev.id) ?? null) : prev))
+        setRefreshError(null)
+      } catch (err) {
+        if (cancelled) return
+        setRefreshError(
+          handleErrorWithMessage(
+            err instanceof Error ? err : new Error(String(err)),
+            'useServices:refresh'
+          )
+        )
+      } finally {
+        inFlight = false
+      }
+    }
+
+    const timer = setInterval(refresh, pollIntervalMs)
+    // Catch up straight away when the tab becomes visible again
+    const onVisibilityChange = (): void => {
+      if (!document.hidden) void refresh()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
+  }, [pollIntervalMs])
 
   // Select a service for detail view
   const selectService = useCallback((serviceId: string): void => {
@@ -205,6 +253,8 @@ export function useServices(): UseServicesReturn {
     selectedService,
     loading,
     error,
+    readOnly,
+    refreshError,
 
     // Selection methods
     selectService,
@@ -230,6 +280,7 @@ export function useServiceStats(services: Service[]): ServiceStats {
     total: services.length,
     healthy: services.filter(s => s.status === 'green').length,
     running: services.filter(s => s.status === 'orange').length,
-    failed: services.filter(s => s.status === 'red').length
+    failed: services.filter(s => s.status === 'red').length,
+    unknown: services.filter(s => s.status === 'unknown').length
   }
 }

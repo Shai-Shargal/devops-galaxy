@@ -20,6 +20,8 @@ const App: FC = () => {
     services,
     loading,
     error,
+    readOnly,
+    refreshError,
     addService,
     selectedService,
     selectService,
@@ -64,19 +66,27 @@ const App: FC = () => {
                   <span className="stat-count">{stats.failed}</span>
                   <span className="stat-label">Failed</span>
                 </div>
+                {stats.unknown > 0 && (
+                  <div className="stat-item unknown">
+                    <span className="stat-count">{stats.unknown}</span>
+                    <span className="stat-label">Unknown</span>
+                  </div>
+                )}
                 <div className="stat-item">
                   <span className="stat-count">{stats.total}</span>
                   <span className="stat-label">Total</span>
                 </div>
               </div>
 
-              <button
-                className="btn-add-service"
-                onClick={() => setIsAddServiceModalOpen(true)}
-                title="Create a new mock service"
-              >
-                + Add Service
-              </button>
+              {!readOnly && (
+                <button
+                  className="btn-add-service"
+                  onClick={() => setIsAddServiceModalOpen(true)}
+                  title="Create a new mock service"
+                >
+                  + Add Service
+                </button>
+              )}
             </>
           )}
         </div>
@@ -84,10 +94,16 @@ const App: FC = () => {
 
       <main className="main">
         <Galaxy />
+        {refreshError && (
+          <div className="refresh-banner" role="alert">
+            Live data unavailable, showing the last known state. {refreshError}
+          </div>
+        )}
         {!loading && !error && (
           <Services
             services={services}
             selectedService={selectedService}
+            readOnly={readOnly}
             selectService={selectService}
             clearSelection={clearSelection}
             updateService={updateService}

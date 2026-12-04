@@ -5,9 +5,15 @@
  */
 
 /**
- * Service Status - represents the current state of a CI/CD pipeline
+ * Health of a CI/CD pipeline: passing, running, or failing
  */
-export type ServiceStatus = 'green' | 'orange' | 'red'
+export type HealthStatus = 'green' | 'orange' | 'red'
+
+/**
+ * Service Status - a HealthStatus, or 'unknown' when it cannot be determined
+ * (never fetched yet, the repo has no usable runs, or the upstream call failed)
+ */
+export type ServiceStatus = HealthStatus | 'unknown'
 
 /**
  * Pipeline Stage Status - represents the status of individual build stages
@@ -30,13 +36,15 @@ export interface PipelineStage {
 }
 
 /**
- * Pipeline stages grouped by name
+ * Pipeline stage names
  */
-export interface Stages {
-  build: PipelineStage
-  test: PipelineStage
-  deploy: PipelineStage
-}
+export type StageName = 'build' | 'test' | 'deploy'
+
+/**
+ * Pipeline stages grouped by name. A stage is absent when the pipeline has
+ * no job for it (real data); mock data always has all three.
+ */
+export type Stages = Partial<Record<StageName, PipelineStage>>
 
 /**
  * Latest pipeline run information
@@ -81,12 +89,13 @@ export interface Service {
   description: string
   team: string
   repository: string
-  dataSource: 'github' | 'gitlab' | 'bitbucket'
+  dataSource: 'github' | 'gitlab' | 'bitbucket' | 'jenkins'
   position: Position
   dependencies: string[]  // IDs of services this depends on
   status: ServiceStatus
-  lastUpdate: string
-  pipeline: Pipeline
+  lastUpdate: string | null  // null: never fetched successfully
+  pipeline: Pipeline | null  // null: no pipeline data (see `error` or status 'unknown')
+  error?: string  // why data is missing or out of date (e.g. upstream failure)
 }
 
 /**
@@ -99,7 +108,7 @@ export interface NewServiceInput {
   description?: string
   repository?: string
   dependencies?: string[]
-  status: ServiceStatus
+  status: HealthStatus
   pipeline?: Pipeline
 }
 
@@ -111,6 +120,7 @@ export interface ServiceStats {
   healthy: number
   running: number
   failed: number
+  unknown: number
 }
 
 /**
@@ -122,6 +132,10 @@ export interface UseServicesReturn {
   selectedService: Service | null
   loading: boolean
   error: string | null
+  /** The data source is read-only: services cannot be added, edited or deleted */
+  readOnly: boolean
+  /** The latest live refresh failed; `services` is the last known state */
+  refreshError: string | null
 
   // Selection methods
   selectService: (serviceId: string) => void

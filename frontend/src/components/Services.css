@@ -215,6 +215,20 @@
   background-color: #ef4444;
 }
 
+.status-badge[data-status='unknown'] {
+  background-color: #64748b;
+}
+
+.detail-warning {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #fde68a;
+  background-color: rgba(120, 53, 15, 0.35);
+  border-left: 2px solid #b45309;
+  border-radius: 2px;
+}
+
 .detail-actions {
   display: flex;
   gap: 8px;

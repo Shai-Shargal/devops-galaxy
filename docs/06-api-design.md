@@ -53,6 +53,8 @@ extends the spec below:
 - **`lastUpdated`** is when the data was last fetched successfully (`null` if never).
 - **Pipeline extras:** `jobs` (every job, with its stage), `runId`, `runUrl`.
   `stages` only includes stages that have a matching job, and durations are seconds.
+- **`GET /api/services`** items also carry `dependsOn`, and `?include=pipeline` embeds each
+  service's `pipeline` (or `null`), so a client can render everything in one request.
 - **`GET /api/services/:id`** also returns `branch` and the optional `workflow`;
   `createdAt` / `updatedAt` are omitted (no source for them).
 - **Pipeline errors:** 404 when the repo has no usable runs; 503 when the fetch failed

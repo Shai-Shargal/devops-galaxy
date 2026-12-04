@@ -22,6 +22,7 @@ import '../Services.css'
 interface ServicesProps {
   services: Service[]
   selectedService: Service | null
+  readOnly: boolean
   selectService: (serviceId: string) => void
   clearSelection: () => void
   updateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
@@ -38,6 +39,7 @@ interface ServicesProps {
 const Services: FC<ServicesProps> = ({
   services,
   selectedService,
+  readOnly,
   selectService,
   clearSelection,
   updateService,
@@ -112,6 +114,7 @@ const Services: FC<ServicesProps> = ({
           service={selectedService}
           dependencies={selectedDependencies}
           dependents={selectedDependents}
+          readOnly={readOnly}
           onClose={clearSelection}
           onUpdateService={updateService}
         />

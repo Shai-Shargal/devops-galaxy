@@ -1,47 +1,44 @@
 /**
  * Service Repository Factory
  *
- * Central location to choose between mock and real implementations.
- * Change this single line to swap implementations:
+ * Central place to choose between the mock and real implementations.
  *
- * Development (mock):  import { mockServiceRepository }
- * Production (real):   import { realServiceRepository }
+ * Selection, highest priority first:
+ *   1. ?api=mock | ?api=real in the page URL
+ *   2. VITE_DATA_SOURCE=mock | real (see .env.example)
+ *   3. development builds use mock; production builds use real
  */
 
 import type { IServiceRepository } from './serviceRepository'
 import { mockServiceRepository } from './mockServiceRepository'
-// import { realServiceRepository } from './realServiceRepository'
+import { RealServiceRepository } from './realServiceRepository'
+import { httpClient } from './client'
+import { API_CONFIG } from '../config'
 
-/**
- * Environment-based repository selection
- *
- * In development: use mock
- * In production: use real API
- *
- * Can be overridden with query parameter: ?api=mock or ?api=real
- */
+type DataSource = 'mock' | 'real'
+
+function parseDataSource(value: unknown): DataSource | null {
+  return value === 'mock' || value === 'real' ? value : null
+}
+
+function chooseDataSource(): DataSource {
+  const fromQuery =
+    typeof window !== 'undefined'
+      ? parseDataSource(new URLSearchParams(window.location.search).get('api'))
+      : null
+
+  return (
+    fromQuery ??
+    parseDataSource(import.meta.env.VITE_DATA_SOURCE) ??
+    (import.meta.env.DEV ? 'mock' : 'real')
+  )
+}
+
 function getRepository(): IServiceRepository {
-  // Check for query parameter override
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search)
-    const apiMode = params.get('api')
-
-    if (apiMode === 'mock') {
-      return mockServiceRepository
-    }
-    if (apiMode === 'real') {
-      // return realServiceRepository
-    }
+  if (chooseDataSource() === 'real') {
+    httpClient.setBaseUrl(API_CONFIG.BASE_URL)
+    return new RealServiceRepository(httpClient)
   }
-
-  // Default to mock in development
-  if (import.meta.env.DEV) {
-    return mockServiceRepository
-  }
-
-  // Default to real in production
-  // For now, fall back to mock if real is not available
-  // return realServiceRepository
   return mockServiceRepository
 }
 

@@ -63,10 +63,10 @@ npm run dev
 
 Opens http://localhost:5173 with the GalaxyJS spiral galaxy visualization.
 
-### Backend
+### Full stack (live data)
 
-The API serves live GitHub Actions status (see [backend/README.md](backend/README.md)).
-The frontend does not consume it yet; it still runs on mock data.
+The backend serves live GitHub Actions status (see [backend/README.md](backend/README.md)).
+The frontend can read it instead of its mock data:
 
 ```bash
 # Terminal 1: Backend
@@ -74,11 +74,18 @@ cd backend
 npm install
 npm run dev
 
-# Terminal 2: Frontend
+# Terminal 2: Frontend, reading from the backend
 cd frontend
 npm install
-npm run dev
+VITE_DATA_SOURCE=real npm run dev     # or open http://localhost:5173/?api=real
 ```
+
+Without `VITE_DATA_SOURCE` or `?api=`, `npm run dev` uses the in-memory mock data
+(editable, works offline); production builds default to the backend. In live mode
+the galaxy is read-only (services are configured in `backend/data/services.json`),
+refreshes every 30 s, and shows a notice if the backend becomes unreachable.
+Set `VITE_API_URL` if the backend is not on `http://localhost:3000`
+(see `frontend/.env.example`).
 
 ## Current Status
 
@@ -88,11 +95,11 @@ npm run dev
 - Beautiful rotating animation with particles
 - Ready for service integration
 
-**Backend:** 🔧 Working, not yet connected to the frontend
+**Backend:** ✅ Working, and the frontend can read from it
 - Express API with a GitHub Actions adapter, in-memory cache and scheduler
 - `GET /api/services`, `/api/services/:id`, `/api/services/:id/pipeline`, `/api/health`
 - Not yet: Jenkins adapter, `/api/dependencies`, `/api/refresh`, database
-- Next: a `realServiceRepository` in the frontend that calls this API
+- Frontend: `RealServiceRepository` reads `/api/services?include=pipeline`, polls every 30 s
 
 ## Technology Stack
 

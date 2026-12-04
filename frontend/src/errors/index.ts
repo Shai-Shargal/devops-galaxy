@@ -11,7 +11,9 @@ export {
   NetworkError,
   AuthError,
   ConflictError,
-  TimeoutError
+  TimeoutError,
+  ReadOnlyError,
+  ApiResponseError
 } from './types'
 
 export {
