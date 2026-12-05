@@ -5,7 +5,7 @@
  * Handles:
  * - Smooth requestAnimationFrame loop
  * - Rotation state management
- * - Position calculations and DOM updates
+ * - Position calculations and DOM updates (planets and dependency lines)
  * - Pause/resume on detail panel open/close
  *
  * This hook is completely independent from React state updates,
@@ -13,13 +13,50 @@
  */
 
 import { useEffect, useRef } from 'react'
-import { ANIMATION_CONFIG } from '@config'
+import { ANIMATION_CONFIG, UI_CONFIG } from '@config'
 import type { Service } from '@types'
 import { getSpirralPosition, getContainerCenter } from '@utils/spiralMath'
+import { shortenSegment } from '@utils/edgeGeometry'
+import type { DependencyEdge } from '@utils/dependencyEdges'
 
 interface AnimationRefs {
   rotationRef: React.MutableRefObject<number>
   animationIdRef: React.MutableRefObject<number | null>
+}
+
+type PlanetPositions = Map<string, { x: number; y: number }>
+
+/**
+ * Point each dependency line at its two planets for this frame.
+ * A line whose planets are missing, or too close for any visible length,
+ * is hidden rather than drawn backwards.
+ */
+function updateDependencyLines(
+  edges: DependencyEdge[],
+  lines: Record<string, SVGLineElement>,
+  positions: PlanetPositions
+): void {
+  const { START_GAP_PX, END_GAP_PX } = UI_CONFIG.DEPENDENCY_LINES
+
+  for (const edge of edges) {
+    const line = lines[edge.key]
+    if (!line?.isConnected) continue
+
+    const from = positions.get(edge.from)
+    const to = positions.get(edge.to)
+    const segment = from && to ? shortenSegment(from.x, from.y, to.x, to.y, START_GAP_PX, END_GAP_PX) : null
+
+    if (!segment) {
+      line.setAttribute('visibility', 'hidden')
+      continue
+    }
+
+    line.setAttribute('x1', segment.x1.toFixed(1))
+    line.setAttribute('y1', segment.y1.toFixed(1))
+    line.setAttribute('x2', segment.x2.toFixed(1))
+    line.setAttribute('y2', segment.y2.toFixed(1))
+    line.setAttribute('visibility', 'visible')
+  }
 }
 
 /**
@@ -29,15 +66,21 @@ interface AnimationRefs {
  * @param servicesRef - Services array reference
  * @param selectedServiceRef - Selected service reference
  * @param planetsRef - Planet DOM elements reference
+ * @param edgesRef - Dependency edges to draw
+ * @param linesRef - Dependency line SVG elements, by edge key
  */
 export function useAnimation(
   containerRef: React.RefObject<HTMLDivElement | null>,
   servicesRef: React.MutableRefObject<Service[]>,
   selectedServiceRef: React.MutableRefObject<Service | null>,
-  planetsRef: React.MutableRefObject<Record<string, HTMLElement>>
+  planetsRef: React.MutableRefObject<Record<string, HTMLElement>>,
+  edgesRef: React.MutableRefObject<DependencyEdge[]>,
+  linesRef: React.MutableRefObject<Record<string, SVGLineElement>>
 ): AnimationRefs {
   const rotationRef = useRef<number>(0)
   const animationIdRef = useRef<number | null>(null)
+  // Reused every frame so the loop does not allocate a new Map 60 times a second
+  const positionsRef = useRef<PlanetPositions>(new Map())
 
   useEffect(() => {
     /**
@@ -53,6 +96,10 @@ export function useAnimation(
 
       // Get current container center (recalculated every frame)
       const center = getContainerCenter(containerRef.current)
+
+      // Where each planet is this frame; the dependency lines attach to these
+      const positions = positionsRef.current
+      positions.clear()
 
       // Update planet positions if we have valid data
       if (center && servicesRef.current.length > 0) {
@@ -77,8 +124,11 @@ export function useAnimation(
             // Use CSS transforms (hardware-accelerated, no jitter)
             // translate3d triggers GPU acceleration, translate(-50%, -50%) centers the dot
             planetElement.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`
+            positions.set(service.id, { x, y })
           }
         })
+
+        updateDependencyLines(edgesRef.current, linesRef.current, positions)
       }
 
       // Continue the animation loop
@@ -94,7 +144,7 @@ export function useAnimation(
         cancelAnimationFrame(animationIdRef.current)
       }
     }
-  }, [containerRef, servicesRef, selectedServiceRef, planetsRef])
+  }, [containerRef, servicesRef, selectedServiceRef, planetsRef, edgesRef, linesRef])
 
   // Return refs for external access if needed
   return {

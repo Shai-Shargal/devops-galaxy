@@ -10,6 +10,13 @@ export const UI_CONFIG = {
     GLOW_SIZE_PX: 3,
     HOVER_SCALE: 1.5
   },
+  DEPENDENCY_LINES: {
+    // Distance (px) kept free between a planet's centre and each end of its
+    // dependency line. Planets are 12px wide (radius 6); the end gap also
+    // leaves room for the arrowhead so it is not hidden under the planet.
+    START_GAP_PX: 8,
+    END_GAP_PX: 10
+  },
   DETAIL_PANEL: {
     WIDTH_PX: 400,
     ANIMATION_DURATION_MS: 300

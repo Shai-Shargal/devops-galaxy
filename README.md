@@ -1,178 +1,117 @@
 # DevOps Galaxy
 
-An interactive DevOps visualization dashboard that displays the state of multiple software services and their CI/CD pipelines in a rotating spiral galaxy environment.
+[![CI](https://github.com/Shai-Shargal/devops-galaxy/actions/workflows/ci.yml/badge.svg)](https://github.com/Shai-Shargal/devops-galaxy/actions/workflows/ci.yml)
 
-## Project Vision
+An interactive dashboard that shows the CI/CD health of many software services at once: each service is a **planet** in a rotating spiral galaxy, coloured by its pipeline state, with arrows showing which services depend on which.
 
-DevOps Galaxy is a **visualization and aggregation layer** over real DevOps environments. It does not replace CI/CD systems (GitHub Actions, Jenkins, GitLab, etc.) — instead, it collects information about pipelines and visualizes them.
+## Project vision
 
-Services are represented as **interactive planets** within a **rotating spiral galaxy**. The visual state of each planet reflects the current health of that service.
+DevOps Galaxy is a **visualization and aggregation layer** over real DevOps environments. It does not replace CI/CD systems (GitHub Actions, Jenkins, GitLab, …); it reads their status and shows it in one place.
 
-## Project Structure
+- 🟢 **green**: the latest pipeline run passed
+- 🟠 **orange**: a run is in progress
+- 🔴 **red**: the latest run failed
+- ⚪ **unknown**: status could not be determined (never fetched, no runs, or the upstream call failed)
+- **Arrows** point from a service to the services it depends on. An arrow into a red planet is itself red: whoever depends on a failing service is affected.
 
-```
-devops-galaxy/
-├── frontend/                    (React + Vite + GalaxyJS)
-│   ├── src/
-│   │   ├── components/          (React components)
-│   │   ├── main.jsx             (Entry point)
-│   │   ├── App.jsx              (Main app)
-│   │   └── index.css            (Global styles)
-│   ├── index.html               (HTML entry)
-│   ├── package.json             (Dependencies)
-│   ├── vite.config.js           (Vite config)
-│   └── node_modules/
-│
-├── backend/                     (Node.js + Express — GitHub Actions adapter working)
-│   ├── src/
-│   │   ├── routes/              (API endpoints)
-│   │   ├── services/            (Registry, aggregator, scheduler)
-│   │   ├── adapters/            (CI/CD integrations)
-│   │   └── app.js               (Express setup)
-│   ├── data/
-│   │   └── services.json        (Service configuration)
-│   ├── tests/
-│   ├── package.json
-│   └── .env.example
-│
-├── docs/                        (Design documentation)
-│   ├── 01-project-overview.md
-│   ├── 02-requirements.md
-│   ├── 03-system-design.md
-│   ├── 04-architecture.md
-│   ├── 05-data-model.md
-│   ├── 06-api-design.md
-│   ├── 07-ui-design.md
-│   ├── 08-svg-design.md
-│   └── SPIRAL-GALAXY-VISION.md
-│
-├── README.md                    (This file)
-├── INTEGRATION-GUIDE.md         (GalaxyJS integration details)
-└── .gitignore
-```
+## Quick start
 
-## Quick Start
-
-### Frontend Only (Current)
+### Demo mode (no backend needed)
 
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev          # http://localhost:5173, in-memory mock data, editable
 ```
 
-Opens http://localhost:5173 with the GalaxyJS spiral galaxy visualization.
-
-### Full stack (live data)
-
-The backend serves live GitHub Actions status (see [backend/README.md](backend/README.md)).
-The frontend can read it instead of its mock data:
+### Live mode (real GitHub Actions status)
 
 ```bash
-# Terminal 1: Backend
+# Terminal 1: backend (http://localhost:3000)
 cd backend
 npm install
 npm run dev
 
-# Terminal 2: Frontend, reading from the backend
+# Terminal 2: frontend, reading from the backend
 cd frontend
 npm install
 VITE_DATA_SOURCE=real npm run dev     # or open http://localhost:5173/?api=real
 ```
 
-Without `VITE_DATA_SOURCE` or `?api=`, `npm run dev` uses the in-memory mock data
-(editable, works offline); production builds default to the backend. In live mode
-the galaxy is read-only (services are configured in `backend/data/services.json`),
-refreshes every 30 s, and shows a notice if the backend becomes unreachable.
-Set `VITE_API_URL` if the backend is not on `http://localhost:3000`
-(see `frontend/.env.example`).
+In live mode the galaxy is read-only (services are configured in `backend/data/services.json`), refreshes every 30 s, and shows a notice if the backend becomes unreachable. Without `VITE_DATA_SOURCE` or `?api=`, `npm run dev` uses mock data and production builds use the backend.
 
-## Current Status
+**Use a GitHub token for anything beyond a few services.** Without one GitHub allows 60 requests/hour, which is about 5 services at the default 5-minute refresh. Put `GITHUB_TOKEN=…` in `backend/.env` (read-only access is enough); the default refresh then becomes 30 s. See [backend/README.md](backend/README.md) for every setting and for how to add your own services.
 
-**Frontend:** ✅ Complete
-- React + Vite application
-- GalaxyJS spiral galaxy visualization
-- Beautiful rotating animation with particles
-- Ready for service integration
+### Tests and checks
 
-**Backend:** ✅ Working, and the frontend can read from it
-- Express API with a GitHub Actions adapter, in-memory cache and scheduler
-- `GET /api/services`, `/api/services/:id`, `/api/services/:id/pipeline`, `/api/health`
-- Not yet: Jenkins adapter, `/api/dependencies`, `/api/refresh`, database
-- Frontend: `RealServiceRepository` reads `/api/services?include=pipeline`, polls every 30 s
+```bash
+cd backend  && npm test                      # backend unit + HTTP tests, no network
+cd frontend && npm run typecheck && npm test # TypeScript, then the frontend tests
+cd frontend && npm run build
+```
 
-## Technology Stack
+The same steps run in CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)). This repo is also the first service in `backend/data/services.json`, so the dashboard shows its own pipeline.
 
-### Frontend
-- **React 18** — UI framework
-- **Vite** — Build tool (fast development)
-- **GalaxyJS** — Spiral galaxy visualization
-- **CSS** — Styling
+## How it works
 
-### Backend (Planned)
-- **Node.js** — Runtime
-- **Express.js** — Web framework
-- **GitHub/Jenkins APIs** — CI/CD integration
-- *PostgreSQL* (later) — Data persistence
+```
+Browser (React)  ──GET /api/services?include=pipeline──▶  Backend (Express)  ──HTTPS──▶  GitHub Actions API
+ polls every 30s                                           in-memory status cache
+                                                           refreshed in the background
+```
+
+The browser never talks to GitHub. The backend refreshes status on its own schedule and keeps it in memory, so a page load is a cheap read and GitHub's rate limit does not depend on how many people look at the dashboard. If GitHub fails, the last good data keeps being served and is marked stale.
+
+## Project structure
+
+```
+devops-galaxy/
+├── .github/workflows/ci.yml        CI: backend tests, frontend typecheck/tests/build
+├── backend/                        Node + Express API (plain JavaScript, ES modules)
+│   ├── data/services.json          which services to track
+│   ├── src/
+│   │   ├── server.js               entry point: wires everything together
+│   │   ├── app.js, routes/         HTTP layer
+│   │   ├── services/               registry, in-memory aggregator, scheduler
+│   │   └── adapters/               GitHub Actions integration (+ pure mapping logic)
+│   └── tests/
+├── frontend/                       React 18 + Vite + TypeScript
+│   ├── index.html                  loads GalaxyJS, mounts src/main.jsx
+│   └── src/
+│       ├── components/             Galaxy, planets, dependency lines, detail panel, modals
+│       ├── hooks/                  useServices (state + polling), useAnimation (frame loop)
+│       ├── services/               data access: mock and real repositories, HTTP client, API mapper
+│       ├── utils/                  spiral geometry, dependency edges, line geometry
+│       └── config/, errors/, types/, data/
+└── docs/                           design documents 01–09
+```
+
+## Current status
+
+**Working**
+- Galaxy visualization with planets on a rotating spiral, status colours, header counters
+- Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
+- Detail panel: pipeline stages with durations, last commit, dependencies in both directions
+- Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, and an "unknown" state
+- Demo mode with editable mock data
+- Click empty space to clear the selection
+
+**Not built yet** (measured against [docs/02-requirements.md](docs/02-requirements.md))
+- Jenkins and GitLab adapters (the architecture supports them; only GitHub exists)
+- Conditional requests to GitHub (`ETag`), which cap how many services fit in the rate limit
+- Keyboard activation of planets, a visible "last refreshed" indicator, a pulse on running planets, zoom/pan
+- A configurable frontend refresh interval (the backend's is configurable)
+- Authentication, a database, alerting and history (all deliberately out of scope for now)
 
 ## Documentation
 
-All design decisions are in `/docs`:
+The `docs/` folder holds the design documents, written before the code. They describe intent, and the code has diverged in places (for example GalaxyJS plus DOM planets instead of a canvas/SVG renderer), so treat them as the original plan, not a description of the current system. For current behaviour use the code and the backend README.
 
-- **01-project-overview.md** — Vision and scope
-- **02-requirements.md** — System requirements
-- **03-system-design.md** — Component design
-- **04-architecture.md** — Tech stack and decisions
-- **05-data-model.md** — Data structures
-- **06-api-design.md** — API specification
-- **07-ui-design.md** — UI/UX design
-- **08-svg-design.md** — Visualization design
-- **SPIRAL-GALAXY-VISION.md** — Galaxy implementation options
+- [01-project-overview](docs/01-project-overview.md), [02-requirements](docs/02-requirements.md), [03-system-design](docs/03-system-design.md), [04-architecture](docs/04-architecture.md)
+- [05-data-model](docs/05-data-model.md), [06-api-design](docs/06-api-design.md) (with notes on what the backend actually does), [07-ui-design](docs/07-ui-design.md), [08-svg-design](docs/08-svg-design.md), [09-prototype-plan](docs/09-prototype-plan.md)
 
-## Development Approach
+## Technology
 
-This project is built **slowly and intentionally** as a learning laboratory:
-
-1. ✅ Understand the problem (design phase)
-2. ✅ Define requirements
-3. ✅ System design
-4. ✅ Architecture decisions
-5. ✅ Data model
-6. ✅ API design
-7. ✅ UI design
-8. ✅ Prototype & visualization (GalaxyJS)
-9. → Next: Backend API
-10. → Service integration
-11. → CI/CD connectors
-12. → Real-world testing
-
-Each phase is completed before moving to the next.
-
-## Next Steps
-
-1. **Integration validation** — Confirm GalaxyJS spiral works perfectly
-2. **Backend setup** — Express.js API framework
-3. **Service registry** — Define which services to track
-4. **API connectors** — GitHub Actions, Jenkins, GitLab
-5. **Service visualization** — Position planets on galaxy
-6. **Interactions** — Click for details, status updates
-7. **Real data** — Connect to actual CI/CD systems
-
-## Resources
-
-- **GalaxyJS:** https://edwson.com/GalaxyJS/
-- **React:** https://react.dev
-- **Vite:** https://vitejs.dev
-- **Express.js:** https://expressjs.com
-
-## Current Phase
-
-Building the **DevOps Galaxy Frontend** with interactive spiral galaxy visualization.
-
-Services and backend integration coming next.
-
----
-
-**Status:** Frontend complete with GalaxyJS spiral galaxy visualization 🌌  
-**Date:** 2026-09-06  
-**See:** `INTEGRATION-GUIDE.md` for GalaxyJS details
+- **Frontend:** React 18, Vite, TypeScript, plain CSS, [GalaxyJS](https://edwson.com/GalaxyJS/) for the star background (loaded from its website, not bundled)
+- **Backend:** Node 22+, Express 5, no database (state lives in memory)
+- **Testing:** Node's built-in test runner on both sides

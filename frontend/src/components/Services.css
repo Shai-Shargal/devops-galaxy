@@ -127,21 +127,45 @@
   font-weight: 700;
 }
 
-/* ==================== DEPENDENCY VISUALIZATION ==================== */
+/* ==================== DEPENDENCY LINES ==================== */
 
-.dependency-highlight {
+/* Same box as .services-container so SVG units are the planets' pixel coordinates.
+   Rendered before the planets in the DOM, so they paint on top of the lines. */
+.dependency-lines {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
   pointer-events: none;
 }
 
-.dependency-arrow {
-  position: absolute;
-  pointer-events: none;
+/* Endpoints are set every frame by the animation loop (useAnimation). */
+.dependency-line {
+  stroke: #64748b;
+  stroke-width: 1;
   opacity: 0.4;
+}
+
+/* The dependency is failing: the service depending on it is affected */
+.dependency-line.risk {
+  stroke: #f87171;
+  opacity: 0.55;
+}
+
+/* Touches the selected service */
+.dependency-line.active {
+  stroke-width: 1.5;
+  opacity: 0.95;
+}
+
+.dependency-arrow.neutral path {
+  fill: #94a3b8;
+}
+
+.dependency-arrow.risk path {
+  fill: #f87171;
 }
 
 /* ==================== SERVICE DETAIL PANEL ==================== */

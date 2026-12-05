@@ -4,16 +4,19 @@
  * Manages the service planets visualization.
  * Orchestrates:
  * - Service rendering (ServicePlanet components)
+ * - Dependency lines between planets (DependencyLines)
  * - Animation loop (useAnimation hook)
  * - Detail panel (ServiceDetailPanel component)
  * - Service selection and updates
  */
 
-import React, { useCallback, useRef, FC, useMemo, useEffect } from 'react'
+import { useCallback, useRef, FC, useMemo, useEffect } from 'react'
 import type { Service } from '../../types'
 import { useAnimation } from '../../hooks/useAnimation'
 import ServicePlanet from './ServicePlanet'
 import ServiceDetailPanel from './ServiceDetailPanel'
+import DependencyLines, { type RenderedEdge } from './DependencyLines'
+import { buildDependencyEdges, type DependencyEdge } from '../../utils/dependencyEdges'
 import '../Services.css'
 
 /**
@@ -50,9 +53,30 @@ const Services: FC<ServicesProps> = ({
   const selectedServiceRef = useRef<Service | null>(null)
   const servicesRef = useRef<Service[]>([])
   const planetsRef = useRef<Record<string, HTMLElement>>({})
+  const edgesRef = useRef<DependencyEdge[]>([])
+  const linesRef = useRef<Record<string, SVGLineElement>>({})
 
   // Setup animation loop
-  useAnimation(containerRef, servicesRef, selectedServiceRef, planetsRef)
+  useAnimation(containerRef, servicesRef, selectedServiceRef, planetsRef, edgesRef, linesRef)
+
+  // Which lines to draw: derived from the services, so it only changes when they do
+  const edges = useMemo(() => buildDependencyEdges(services), [services])
+
+  // Keep edges ref in sync (the animation loop reads it)
+  useEffect(() => {
+    edgesRef.current = edges
+  }, [edges])
+
+  // Style each line: red when its dependency is failing, bright when it touches the selection
+  const renderedEdges = useMemo((): RenderedEdge[] => {
+    const statusById = new Map(services.map((s) => [s.id, s.status]))
+    const selectedId = selectedService?.id
+    return edges.map((edge) => ({
+      ...edge,
+      tone: statusById.get(edge.to) === 'red' ? 'risk' : 'neutral',
+      active: edge.from === selectedId || edge.to === selectedId
+    }))
+  }, [edges, services, selectedService])
 
   // Keep services ref in sync
   useEffect(() => {
@@ -75,12 +99,36 @@ const Services: FC<ServicesProps> = ({
     return getDependents(selectedService.id)
   }, [selectedService, getDependents])
 
-  // Handle clicking outside planets
-  const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>): void => {
-    if (e.target === e.currentTarget) {
-      clearSelection()
+  // Clicking empty space clears the selection. This needs a document-level
+  // listener: the container is pointer-events:none (so the galaxy canvas stays
+  // interactive), which means empty-space clicks land on the canvas and never
+  // reach a handler on the container.
+  useEffect(() => {
+    if (!selectedService) return
+
+    const handleDocumentClick = (event: MouseEvent): void => {
+      // composedPath() is fixed when the event is dispatched. event.target.closest()
+      // is not safe here: a click that makes React remove its own button (Edit,
+      // Cancel...) reaches this listener with the target already detached from the
+      // panel, which would look like a click outside it.
+      const insideSelectionUi = event
+        .composedPath()
+        .some((node) => node instanceof Element && node.matches('.service-planet, .service-detail-panel'))
+      if (!insideSelectionUi) clearSelection()
     }
-  }
+
+    document.addEventListener('click', handleDocumentClick)
+    return () => document.removeEventListener('click', handleDocumentClick)
+  }, [selectedService, clearSelection])
+
+  // Store dependency line element refs
+  const setLineRef = useCallback((edgeKey: string, element: SVGLineElement | null): void => {
+    if (element) {
+      linesRef.current[edgeKey] = element
+    } else {
+      delete linesRef.current[edgeKey]
+    }
+  }, [])
 
   // Store planet element refs
   const setPlanetRef = useCallback((serviceId: string, element: HTMLElement | null): void => {
@@ -92,11 +140,10 @@ const Services: FC<ServicesProps> = ({
   }, [])
 
   return (
-    <div
-      ref={containerRef}
-      className="services-container"
-      onClick={handleContainerClick}
-    >
+    <div ref={containerRef} className="services-container">
+      {/* Dependency lines first, so planets are painted on top of them */}
+      <DependencyLines edges={renderedEdges} setLineRef={setLineRef} />
+
       {/* Render all service planets */}
       {services.map((service) => (
         <ServicePlanet
