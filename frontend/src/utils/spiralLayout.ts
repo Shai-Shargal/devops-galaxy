@@ -51,6 +51,31 @@ export function nextFreeTheta(existing: number[], layout: SlotLayout, maxSlots: 
   return null
 }
 
+export interface FitOptions {
+  /** Distance from the centre to the outermost planet at full size (pixels) */
+  outerRadius: number
+  /** Free space kept between the outermost planet and the window edge: room for the planet, its glow and its label */
+  margin: number
+  /** The smallest scale to use, however small the window */
+  minScale: number
+}
+
+/**
+ * How much to shrink the galaxy so its outer ring fits inside a `width` x `height`
+ * area. The galaxy is circular, so the smaller side decides. Never above 1 (a
+ * big window is not zoomed in), never below `minScale` (a degenerate window
+ * must not collapse every planet into one point). Only distances from the
+ * centre scale: planets keep their size, so on a small window they sit closer
+ * together, and the margin stays a fixed number of pixels.
+ */
+export function fitScale(width: number, height: number, fit: FitOptions): number {
+  const half = Math.min(width, height) / 2
+  if (!(half > 0)) return fit.minScale // zero, negative or NaN
+  // The margin is room for the planet itself (size, glow, label), which does not
+  // shrink with the galaxy, so it comes off the window first and is not scaled.
+  return Math.min(1, Math.max(fit.minScale, (half - fit.margin) / fit.outerRadius))
+}
+
 /** Keep the first `max` items; report how many were left out. Never modifies `items`. */
 export function capServices<T>(items: T[], max: number): { shown: T[]; hidden: number } {
   if (items.length <= max) return { shown: items, hidden: 0 }

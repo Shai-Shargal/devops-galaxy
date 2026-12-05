@@ -9,8 +9,8 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { thetaForSlot, spiralRadius, nextFreeTheta, capServices } from './spiralLayout.ts'
-import type { SlotLayout, SpiralGeometry } from './spiralLayout.ts'
+import { thetaForSlot, spiralRadius, nextFreeTheta, capServices, fitScale } from './spiralLayout.ts'
+import type { SlotLayout, SpiralGeometry, FitOptions } from './spiralLayout.ts'
 import { SPIRAL_CONFIG } from '../config/spiral.config.ts'
 import { MOCK_SERVICES } from '../data/mockServices.ts'
 
@@ -166,3 +166,77 @@ describe('capServices', () => {
     assert.deepEqual(items, ['a', 'b', 'c', 'd'])
   })
 })
+
+describe('fitScale', () => {
+  const fit: FitOptions = { outerRadius: 220, margin: 24, minScale: 0.35 }
+  const half = fit.outerRadius + fit.margin // the half-size a window needs for the full-size galaxy
+
+  test('a roomy window is not scaled, and never scaled up', () => {
+    assert.equal(fitScale(1600, 1000, fit), 1)
+    assert.equal(fitScale(100000, 100000, fit), 1)
+  })
+
+  test('a window that exactly fits is full size', () => {
+    assert.equal(fitScale(half * 2, half * 2, fit), 1)
+  })
+
+  test('shrinks the ring to what is left after the margin', () => {
+    // a 268px-wide window: half is 134, 24 of it is margin, so 110 is left for a 220px ring
+    assert.equal(fitScale(268, 2000, fit), 0.5)
+  })
+
+  test('the margin is a fixed number of pixels: it does not shrink with the galaxy', () => {
+    const scale = fitScale(268, 2000, fit)
+    assert.equal(fit.outerRadius * scale + fit.margin, 134)
+  })
+
+  test('is limited by the smaller side: a tall phone is limited by its width, a wide strip by its height', () => {
+    assert.ok(Math.abs(fitScale(375, 5000, fit) - (187.5 - 24) / 220) < 1e-12)
+    assert.ok(Math.abs(fitScale(5000, 296, fit) - (148 - 24) / 220) < 1e-12)
+  })
+
+  test('never goes below the minimum scale', () => {
+    assert.equal(fitScale(60, 60, fit), fit.minScale)
+  })
+
+  test('a window with no usable size gets the minimum scale, not NaN or a crash', () => {
+    for (const [w, h] of [[0, 500], [500, 0], [-10, 500], [NaN, 500], [500, NaN]]) {
+      assert.equal(fitScale(w, h, fit), fit.minScale, `${w}x${h}`)
+    }
+  })
+
+  test('a bigger window never gets a smaller scale', () => {
+    let previous = 0
+    for (let size = 0; size <= 1200; size += 7) {
+      const scale = fitScale(size, size, fit)
+      assert.ok(scale >= previous, `${size}px`)
+      previous = scale
+    }
+  })
+
+  test('whenever it is not clamped, the outer ring plus the margin fits inside the window', () => {
+    for (let w = 200; w <= 1400; w += 37) {
+      for (let h = 200; h <= 1400; h += 41) {
+        const scale = fitScale(w, h, fit)
+        if (scale > fit.minScale) {
+          assert.ok(fit.outerRadius * scale + fit.margin <= Math.min(w, h) / 2 + 1e-9, `${w}x${h}`)
+        }
+      }
+    }
+  })
+
+  test('with the real config, the full 50-service galaxy fits phones and short landscape windows without clipping', () => {
+    const real: FitOptions = {
+      outerRadius: SPIRAL_CONFIG.BASE_RADIUS + SPIRAL_CONFIG.MAX_RADIAL_DISTANCE,
+      margin: SPIRAL_CONFIG.FIT_MARGIN_PX,
+      minScale: SPIRAL_CONFIG.MIN_SCALE
+    }
+    // The galaxy area (below the header) measured in the browser: phone, short landscape, desktop
+    for (const [w, h] of [[375, 629], [900, 296], [1024, 644]]) {
+      const scale = fitScale(w, h, real)
+      assert.ok(scale > real.minScale, `${w}x${h} should not need the emergency minimum`)
+      assert.ok(real.outerRadius * scale + real.margin <= Math.min(w, h) / 2 + 1e-9, `${w}x${h}`)
+    }
+  })
+})
+

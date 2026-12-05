@@ -15,7 +15,7 @@
 import { useEffect, useRef } from 'react'
 import { ANIMATION_CONFIG, UI_CONFIG } from '@config'
 import type { Service } from '@types'
-import { getSpirralPosition, getContainerCenter } from '@utils/spiralMath'
+import { getSpirralPosition, getContainerCenter, getFitScale } from '@utils/spiralMath'
 import { shortenSegment } from '@utils/edgeGeometry'
 import type { DependencyEdge } from '@utils/dependencyEdges'
 
@@ -96,6 +96,8 @@ export function useAnimation(
 
       // Get current container center (recalculated every frame)
       const center = getContainerCenter(containerRef.current)
+      // ...and how much to shrink the galaxy to fit the window as it is right now
+      const scale = getFitScale(containerRef.current)
 
       // Where each planet is this frame; the dependency lines attach to these
       const positions = positionsRef.current
@@ -114,7 +116,8 @@ export function useAnimation(
               theta,
               rotationRef.current,
               center.x,
-              center.y
+              center.y,
+              scale
             )
 
             // Round to whole pixels (eliminates sub-pixel rendering artifacts)

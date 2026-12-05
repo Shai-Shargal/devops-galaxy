@@ -172,6 +172,10 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* The planet layer (.services-container) is absolutely positioned to fill its nearest
+     positioned ancestor. Without this it filled the whole page, header included, so planets
+     were centred on the page instead of on the galaxy and could be drawn over the header. */
+  position: relative;
 }
 
 .footer {

@@ -9,7 +9,7 @@
 
 import { SPIRAL_CONFIG } from '@config'
 import type { CalculatedPosition, ContainerCenter } from '@types'
-import { spiralRadius } from './spiralLayout'
+import { spiralRadius, fitScale } from './spiralLayout'
 
 const GEOMETRY = {
   baseRadius: SPIRAL_CONFIG.BASE_RADIUS,
@@ -31,16 +31,18 @@ const GEOMETRY = {
  * @param rotation - Current rotation angle (animation)
  * @param centerX - X coordinate of galaxy center
  * @param centerY - Y coordinate of galaxy center
+ * @param scale - Shrinks distances from the centre (1 = full size); see getFitScale
  * @returns Position {x, y} and metadata {r, angle}
  */
 export function getSpirralPosition(
   theta: number,
   rotation: number,
   centerX: number,
-  centerY: number
+  centerY: number,
+  scale = 1
 ): CalculatedPosition {
   // Linear radial growth: keeps spiral tight and centered
-  const r = spiralRadius(theta, GEOMETRY)
+  const r = spiralRadius(theta, GEOMETRY) * scale
 
   // Combine theta position with animation rotation
   const angle = theta + rotation
@@ -51,6 +53,20 @@ export function getSpirralPosition(
     r: r,
     angle: angle
   }
+}
+
+/**
+ * How much to shrink the galaxy so it fits its container (1 on a roomy window).
+ * Without this the fixed-size ring is cut off by phone-sized windows and, on
+ * short ones, drawn over the header.
+ */
+export function getFitScale(container: HTMLElement | null): number {
+  if (!container) return 1
+  return fitScale(container.offsetWidth, container.offsetHeight, {
+    outerRadius: SPIRAL_CONFIG.BASE_RADIUS + SPIRAL_CONFIG.MAX_RADIAL_DISTANCE,
+    margin: SPIRAL_CONFIG.FIT_MARGIN_PX,
+    minScale: SPIRAL_CONFIG.MIN_SCALE
+  })
 }
 
 /**

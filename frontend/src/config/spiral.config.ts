@@ -39,6 +39,13 @@ export const SPIRAL_CONFIG = {
   // Maximum number of services shown
   MAX_SERVICES,
 
+  // Fitting the galaxy to its window (see fitScale): space kept free around the
+  // outer ring for a planet's size, glow and label (pixels)...
+  FIT_MARGIN_PX: 24,
+
+  // ...and the smallest the galaxy will shrink to on a tiny window
+  MIN_SCALE: 0.35,
+
   // Angle of the first planet (radians)
   INITIAL_THETA
 } as const
