@@ -1,6 +1,5 @@
-# Dependencies
+# Dependencies (package-lock.json is committed: CI and teammates install the exact tested versions)
 node_modules/
-package-lock.json
 yarn.lock
 
 # Build output
@@ -23,3 +22,7 @@ yarn-error.log*
 # Environment
 .env
 .env.local
+
+# Local tooling artefacts
+.vite/
+Trace-*.json.gz

@@ -1,6 +1,16 @@
 {
   "services": [
     {
+      "id": "devops-galaxy",
+      "name": "DevOps Galaxy",
+      "description": "This dashboard: its own CI (tests, typecheck, build)",
+      "team": "DevOps Galaxy",
+      "dataSource": "github",
+      "dataSourceId": "Shai-Shargal/devops-galaxy",
+      "branch": "main",
+      "workflow": "ci.yml"
+    },
+    {
       "id": "vite",
       "name": "Vite",
       "description": "Frontend build tool",
