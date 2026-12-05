@@ -221,3 +221,201 @@ describe('fetchPipeline: errors', () => {
     await assert.rejects(adapterWith(fetchImpl).fetchPipeline(makeService()), /502/)
   })
 })
+
+/**
+ * A fake GitHub that behaves like the real one for conditional requests: every
+ * response carries an ETag, and a request whose If-None-Match matches the
+ * current ETag gets a bodiless 304. Bump `runsVersion` / `jobsVersion` (and
+ * change `runs` / `jobs`) to simulate something changing upstream.
+ */
+function etagGithub(state) {
+  state.remaining ??= 4990
+  return (u, init) => {
+    const isJobs = u.pathname.endsWith('/jobs')
+    const etag = isJobs ? `"jobs-${state.jobsVersion}-${u.pathname}"` : `"runs-${state.runsVersion}-${u.pathname}"`
+    const headers = {
+      etag,
+      'x-ratelimit-limit': '5000',
+      'x-ratelimit-remaining': String(state.remaining--),
+      'x-ratelimit-reset': '1788517200'
+    }
+    if (init.headers['If-None-Match'] === etag) return new Response(null, { status: 304, headers })
+    const body = isJobs ? { jobs: state.jobs } : { workflow_runs: state.runs }
+    if (state.freezeBodies) {
+      // json() hands out a deep-frozen body, which is what the adapter will cache and
+      // reuse: any later mutation of it throws. (Freezing the fixtures is useless: a
+      // serialised Response gives the adapter a fresh, unfrozen copy every time.)
+      return { ok: true, status: 200, headers: new Headers(headers), json: async () => deepFreeze(structuredClone(body)) }
+    }
+    return jsonResponse(body, { headers })
+  }
+}
+
+const freshState = (over = {}) => ({
+  runs: [makeRun()],
+  jobs: [makeJob()],
+  runsVersion: 1,
+  jobsVersion: 1,
+  ...over
+})
+
+/** Freeze recursively, so any code that mutates a cached response body throws. */
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    Object.values(value).forEach(deepFreeze)
+  }
+  return value
+}
+
+const withoutFetchedAt = ({ fetchedAt, ...rest }) => rest
+
+describe('fetchPipeline: conditional requests (ETag)', () => {
+  test('the first request is unconditional', async () => {
+    const fetchImpl = fakeFetch(etagGithub(freshState()))
+    await adapterWith(fetchImpl).fetchPipeline(makeService())
+    assert.equal(fetchImpl.calls[0].headers['If-None-Match'], undefined)
+  })
+
+  test('a repeat refresh sends the stored ETag; on 304 it reuses the data and makes no jobs request', async () => {
+    const fetchImpl = fakeFetch(etagGithub(freshState()))
+    const adapter = adapterWith(fetchImpl)
+    const first = await adapter.fetchPipeline(makeService())
+    const second = await adapter.fetchPipeline(makeService())
+
+    assert.equal(fetchImpl.calls.length, 3, 'runs + jobs, then only runs')
+    assert.equal(fetchImpl.calls[2].headers['If-None-Match'], '"runs-1-/repos/acme/api/actions/runs"')
+    assert.deepEqual(withoutFetchedAt(second), withoutFetchedAt(first))
+    assert.equal(adapter.stats().notModified, 1)
+  })
+
+  test('a 304 still moves fetchedAt forward, because the data was just confirmed current', async () => {
+    let clock = new Date('2026-09-04T10:00:00Z')
+    const adapter = adapterWith(fakeFetch(etagGithub(freshState())), { now: () => clock })
+    const first = await adapter.fetchPipeline(makeService())
+    clock = new Date('2026-09-04T10:00:30Z')
+    const second = await adapter.fetchPipeline(makeService())
+    assert.equal(adapter.stats().notModified, 1, 'the second refresh really was a 304')
+    assert.equal(first.fetchedAt, '2026-09-04T10:00:00.000Z')
+    assert.equal(second.fetchedAt, '2026-09-04T10:00:30.000Z')
+  })
+
+  test('a changed run list (200 with a new ETag) replaces the cached data, and the new ETag is used next', async () => {
+    const state = freshState()
+    const fetchImpl = fakeFetch(etagGithub(state))
+    const adapter = adapterWith(fetchImpl)
+    assert.equal((await adapter.fetchPipeline(makeService())).status, 'green')
+
+    state.runs = [makeRun({ id: 2, conclusion: 'failure' })]
+    state.runsVersion = 2
+    const changed = await adapter.fetchPipeline(makeService())
+    assert.equal(changed.status, 'red', 'a 304 must never mask a real change')
+    assert.equal(changed.runId, 2)
+
+    const callsBefore = fetchImpl.calls.length
+    await adapter.fetchPipeline(makeService())
+    const runsCall = fetchImpl.calls.slice(callsBefore).find((c) => !c.path.endsWith('/jobs'))
+    assert.equal(runsCall.headers['If-None-Match'], '"runs-2-/repos/acme/api/actions/runs"')
+  })
+
+  test('each service keeps its own ETag', async () => {
+    const fetchImpl = fakeFetch(etagGithub(freshState()))
+    const adapter = adapterWith(fetchImpl)
+    await adapter.fetchPipeline(makeService({ id: 'a', dataSourceId: 'acme/a' }))
+    await adapter.fetchPipeline(makeService({ id: 'b', dataSourceId: 'acme/b' }))
+    const firstCallForB = fetchImpl.calls.find((c) => c.path.startsWith('/repos/acme/b/'))
+    assert.equal(firstCallForB.headers['If-None-Match'], undefined)
+  })
+
+  test('jobs of a run that is still going are re-fetched each time, but conditionally', async () => {
+    const state = freshState({ runs: [makeRun({ id: 7, status: 'in_progress', conclusion: null })] })
+    const fetchImpl = fakeFetch(etagGithub(state))
+    const adapter = adapterWith(fetchImpl)
+    const first = await adapter.fetchPipeline(makeService())
+    const second = await adapter.fetchPipeline(makeService())
+
+    assert.equal(fetchImpl.calls.length, 4, 'runs and jobs, twice')
+    assert.equal(fetchImpl.calls[3].headers['If-None-Match'], '"jobs-1-/repos/acme/api/actions/runs/7/jobs"')
+    assert.deepEqual(withoutFetchedAt(second), withoutFetchedAt(first))
+    assert.equal(adapter.stats().notModified, 2)
+  })
+
+  test('a different run has a different jobs URL, so the old jobs ETag is not sent for it', async () => {
+    const state = freshState({ runs: [makeRun({ id: 7, status: 'in_progress', conclusion: null })] })
+    const fetchImpl = fakeFetch(etagGithub(state))
+    const adapter = adapterWith(fetchImpl)
+    await adapter.fetchPipeline(makeService())
+
+    state.runs = [makeRun({ id: 8, status: 'in_progress', conclusion: null })]
+    state.runsVersion = 2
+    await adapter.fetchPipeline(makeService())
+
+    const jobsFor8 = fetchImpl.calls.find((c) => c.path.endsWith('/runs/8/jobs'))
+    assert.equal(jobsFor8.headers['If-None-Match'], undefined)
+  })
+
+  test('a 304 nobody asked for is an error, not a crash', async () => {
+    const adapter = adapterWith(fakeFetch(() => new Response(null, { status: 304 })))
+    await assert.rejects(adapter.fetchPipeline(makeService()), (err) => {
+      assert.ok(err instanceof AdapterError)
+      assert.match(err.message, /304/)
+      return true
+    })
+  })
+
+  test('an error response never stores an ETag', async () => {
+    let calls = 0
+    const fetchImpl = fakeFetch(() =>
+      ++calls === 1 ? jsonResponse({}, { status: 404, headers: { etag: '"err-1"' } }) : jsonResponse({ workflow_runs: [] })
+    )
+    const adapter = adapterWith(fetchImpl)
+    await assert.rejects(adapter.fetchPipeline(makeService()), /404|not found/i)
+    await adapter.fetchPipeline(makeService())
+    assert.equal(fetchImpl.calls[1].headers['If-None-Match'], undefined)
+  })
+
+  test('cached response bodies are never mutated by the mapping', async () => {
+    // At least two runs and two jobs: reverse()/sort() on one element writes nothing, so would go unnoticed
+    const state = freshState({
+      runs: [makeRun({ id: 2 }), makeRun({ id: 1 })],
+      jobs: [makeJob({ name: 'build' }), makeJob({ name: 'test' })],
+      freezeBodies: true
+    })
+    const adapter = adapterWith(fakeFetch(etagGithub(state)))
+    await adapter.fetchPipeline(makeService())
+    await adapter.fetchPipeline(makeService()) // 304: maps the cached (frozen) body again
+    await adapter.fetchPipeline(makeService())
+    assert.equal(adapter.stats().notModified, 2)
+  })
+})
+
+describe('adapter stats', () => {
+  test('start empty', () => {
+    const adapter = adapterWith(fakeFetch(etagGithub(freshState())))
+    assert.deepEqual(adapter.stats(), { requests: 0, notModified: 0, rateLimit: null })
+  })
+
+  test('count every request, including 304s, and remember the latest rate-limit headers', async () => {
+    const adapter = adapterWith(fakeFetch(etagGithub(freshState())))
+    await adapter.fetchPipeline(makeService())
+    await adapter.fetchPipeline(makeService())
+    assert.deepEqual(adapter.stats(), {
+      requests: 3,
+      notModified: 1,
+      rateLimit: { limit: 5000, remaining: 4988, resetAt: new Date(1788517200 * 1000).toISOString() }
+    })
+  })
+
+  test('rateLimit stays null when GitHub sends no rate-limit headers', async () => {
+    const adapter = adapterWith(fakeFetch(happyRoute()))
+    await adapter.fetchPipeline(makeService())
+    assert.equal(adapter.stats().rateLimit, null)
+  })
+
+  test('the returned object is a snapshot, not a live view', async () => {
+    const adapter = adapterWith(fakeFetch(etagGithub(freshState())))
+    const snapshot = adapter.stats()
+    snapshot.requests = 999
+    assert.equal(adapter.stats().requests, 0)
+  })
+})

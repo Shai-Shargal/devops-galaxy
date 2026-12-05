@@ -13,7 +13,7 @@ const pipelineFor = (service, status = 'green') => ({
 })
 
 /** Build an aggregator around a scriptable fake adapter and a manual clock. */
-function setup({ services = [makeService()], fetchPipeline, concurrency } = {}) {
+function setup({ services = [makeService()], fetchPipeline, concurrency, adapterStats } = {}) {
   let nowMs = Date.parse('2026-09-04T10:00:00Z')
   const calls = []
   const adapter = {
@@ -21,7 +21,8 @@ function setup({ services = [makeService()], fetchPipeline, concurrency } = {}) 
     fetchPipeline: async (service) => {
       calls.push(service.id)
       return fetchPipeline(service, calls.length)
-    }
+    },
+    ...(adapterStats && { stats: adapterStats })
   }
   const logged = { warn: [], error: [] }
   const logger = {
@@ -260,5 +261,22 @@ describe('concurrency', () => {
     await aggregator.refreshAll()
     assert.equal(peak, 3)
     assert.equal(aggregator.view('s7').status, 'green')
+  })
+})
+
+describe('health', () => {
+  test('reports the adapters\' upstream stats', () => {
+    const { aggregator } = setup({
+      fetchPipeline: async () => null,
+      adapterStats: () => ({ requests: 7, notModified: 5, rateLimit: { remaining: 4990 } })
+    })
+    assert.deepEqual(aggregator.health().upstream, {
+      github: { requests: 7, notModified: 5, rateLimit: { remaining: 4990 } }
+    })
+  })
+
+  test('upstream is empty when the adapters report no stats', () => {
+    const { aggregator } = setup({ fetchPipeline: async () => null })
+    assert.deepEqual(aggregator.health().upstream, {})
   })
 })

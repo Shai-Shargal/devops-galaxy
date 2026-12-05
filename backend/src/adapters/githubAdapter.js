@@ -9,6 +9,11 @@
  *  - one request for the run list, one more for the jobs of the run;
  *  - the jobs request is skipped when the run is the same completed run we
  *    fetched jobs for last time (a completed run never changes);
+ *  - requests are conditional (ETag / If-None-Match): when nothing changed
+ *    GitHub answers 304 with no body. Measured against the real API, a 304
+ *    costs nothing against the rate limit WITH a token, but still counts
+ *    WITHOUT one (there it only saves bandwidth), so a token is what makes
+ *    idle polling free;
  *  - a rate-limit response becomes a RateLimitError carrying the reset time
  *    so the caller can stop polling until then.
  */
@@ -30,7 +35,32 @@ export function createGithubAdapter({
   // serviceId -> { runId, jobs } for the last *completed* run fetched
   const completedJobsCache = new Map()
 
-  async function get(path, params = {}) {
+  // cacheKey -> { url, etag, body }: the last 200 response for that request.
+  // One entry per key, replaced on every 200, so it holds at most two entries
+  // per service (its run list and the jobs of its current run) and cannot grow.
+  // Bodies are shared between refreshes, so treat them as read-only.
+  const etagCache = new Map()
+
+  const stats = { requests: 0, notModified: 0 }
+  let rateLimit = null
+
+  function recordRateLimit(headers) {
+    const limit = Number(headers.get('x-ratelimit-limit'))
+    const remaining = Number(headers.get('x-ratelimit-remaining'))
+    const reset = Number(headers.get('x-ratelimit-reset'))
+    if (!headers.get('x-ratelimit-remaining') || !Number.isFinite(limit) || !Number.isFinite(remaining)) return
+    rateLimit = {
+      limit,
+      remaining,
+      resetAt: Number.isFinite(reset) && reset > 0 ? new Date(reset * 1000).toISOString() : null
+    }
+  }
+
+  /**
+   * GET a GitHub API path. With a `cacheKey`, the request is conditional when a
+   * previous 200 for the same URL is cached, and a 304 returns that cached body.
+   */
+  async function get(path, params = {}, cacheKey = null) {
     const url = new URL(`${apiUrl}${path}`)
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value))
 
@@ -41,6 +71,13 @@ export function createGithubAdapter({
     }
     if (token) headers.Authorization = `Bearer ${token}`
 
+    // An ETag is only valid for the exact request that produced it: the same URL
+    // AND the same headers (GitHub varies it by Accept, among others). Every
+    // request here is built with the headers above, so they cannot differ.
+    const cached = cacheKey ? etagCache.get(cacheKey) : undefined
+    const usable = cached && cached.url === url.href ? cached : undefined
+    if (usable) headers['If-None-Match'] = usable.etag
+
     let response
     try {
       response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) })
@@ -49,7 +86,22 @@ export function createGithubAdapter({
       throw new AdapterError(`GitHub request failed: ${reason}`, { cause: err })
     }
 
-    if (response.ok) return response.json()
+    stats.requests += 1
+    recordRateLimit(response.headers)
+
+    // response.ok is false for a 304, so it must be handled before the error paths.
+    // We only get a 304 for a request we made conditional, so `usable` is set.
+    if (response.status === 304 && usable) {
+      stats.notModified += 1
+      return usable.body
+    }
+
+    if (response.ok) {
+      const body = await response.json()
+      const etag = response.headers.get('etag')
+      if (cacheKey && etag) etagCache.set(cacheKey, { url: url.href, etag, body })
+      return body
+    }
 
     const remaining = response.headers.get('x-ratelimit-remaining')
     const reset = response.headers.get('x-ratelimit-reset')
@@ -89,11 +141,11 @@ export function createGithubAdapter({
         ? `${repoPath}/actions/workflows/${encodeURIComponent(service.workflow)}/runs`
         : `${repoPath}/actions/runs`
 
-      const { workflow_runs: runs = [] } = await get(runsPath, {
-        branch: service.branch,
-        per_page: RUNS_PER_PAGE,
-        exclude_pull_requests: true
-      })
+      const { workflow_runs: runs = [] } = await get(
+        runsPath,
+        { branch: service.branch, per_page: RUNS_PER_PAGE, exclude_pull_requests: true },
+        `${service.id}:runs`
+      )
 
       const picked = pickRun(runs, service.dataSourceId)
       if (!picked) return null
@@ -104,12 +156,20 @@ export function createGithubAdapter({
       if (cached && cached.runId === run.id) {
         jobs = cached.jobs
       } else {
-        jobs = (await get(`${repoPath}/actions/runs/${run.id}/jobs`, { per_page: 100 })).jobs ?? []
+        const jobsResponse = await get(
+          `${repoPath}/actions/runs/${run.id}/jobs`,
+          { per_page: 100 },
+          `${service.id}:jobs`
+        )
+        jobs = jobsResponse.jobs ?? []
         if (run.status === 'completed') completedJobsCache.set(service.id, { runId: run.id, jobs })
         else completedJobsCache.delete(service.id)
       }
 
       return normalizePipeline({ service, run, status, jobs, fetchedAt: now().toISOString() })
-    }
+    },
+
+    /** Request counters and the latest rate-limit snapshot, for /api/health. */
+    stats: () => ({ ...stats, rateLimit: rateLimit && { ...rateLimit } })
   }
 }

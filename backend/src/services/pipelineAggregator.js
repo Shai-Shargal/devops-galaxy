@@ -108,7 +108,8 @@ export function createPipelineAggregator({
     /** Operational status for the health endpoint. */
     health: () => ({
       lastRefreshAt,
-      rateLimitedUntil: isPaused() ? pausedUntil.toISOString() : null
+      rateLimitedUntil: isPaused() ? pausedUntil.toISOString() : null,
+      upstream: adapters.stats()
     })
   }
 }

@@ -110,11 +110,36 @@ job is still listed under `jobs` so nothing is hidden.
 - A service that has never been fetched successfully is listed with
   `status: "unknown"` and an `error`, rather than failing the whole list.
 
+## Staying within GitHub's rate limit
+
+Every request to GitHub is **conditional** (`ETag` / `If-None-Match`). When nothing changed,
+GitHub answers `304 Not Modified` with no body and the backend reuses what it already has.
+Measured against the real API:
+
+| | 304 response costs | Effect |
+|---|---|---|
+| **With `GITHUB_TOKEN`** | **0** requests | An idle refresh is free. Cost follows how often pipelines *change*, not how often you poll. |
+| **Without a token** | 1 request (it still counts) | Only bandwidth is saved; the 60/hour budget is unchanged. |
+
+In a test with 5 services over 6 refresh cycles, 35 requests were sent and 25 were 304s: the
+rate limit was charged 10 instead of 35. So **use a token**: it is what makes frequent polling affordable.
+
+Each service's run list and the jobs of its current run have one cached ETag, so memory is bounded
+at two entries per service. An ETag is only reused for the identical request (same URL and headers),
+and a changed run list always comes back as a normal 200, so a 304 can never hide a real change.
+
+`/api/health` shows how it is going:
+
+```json
+"upstream": { "github": { "requests": 35, "notModified": 25,
+  "rateLimit": { "limit": 5000, "remaining": 4793, "resetAt": "2026-12-05T14:33:46.000Z" } } }
+```
+
 ## Endpoints
 
 Implemented (details in [`docs/06-api-design.md`](../docs/06-api-design.md)):
 
-- `GET /api/health`
+- `GET /api/health` (status, last refresh, rate-limit pause, and GitHub request stats)
 - `GET /api/services` (add `?include=pipeline` to embed each service's pipeline: one request instead of one per service; every item also lists `dependsOn`)
 - `GET /api/services/:id`
 - `GET /api/services/:id/pipeline`

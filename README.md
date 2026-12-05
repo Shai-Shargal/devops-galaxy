@@ -40,7 +40,7 @@ VITE_DATA_SOURCE=real npm run dev     # or open http://localhost:5173/?api=real
 
 In live mode the galaxy is read-only (services are configured in `backend/data/services.json`), refreshes every 30 s, and shows a notice if the backend becomes unreachable. Without `VITE_DATA_SOURCE` or `?api=`, `npm run dev` uses mock data and production builds use the backend.
 
-**Use a GitHub token for anything beyond a few services.** Without one GitHub allows 60 requests/hour, which is about 5 services at the default 5-minute refresh. Put `GITHUB_TOKEN=…` in `backend/.env` (read-only access is enough); the default refresh then becomes 30 s. See [backend/README.md](backend/README.md) for every setting and for how to add your own services.
+**Use a GitHub token for anything beyond a few services.** Without one GitHub allows 60 requests/hour, which is about 5 services at the default 5-minute refresh. Put `GITHUB_TOKEN=…` in `backend/.env` (read-only access is enough); the default refresh then becomes 30 s, and because requests are conditional (`ETag`), a refresh where nothing changed costs nothing against the limit. See [backend/README.md](backend/README.md) for every setting and for how to add your own services.
 
 ### Tests and checks
 
@@ -93,12 +93,12 @@ devops-galaxy/
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
 - Detail panel: pipeline stages with durations, last commit, dependencies in both directions
 - Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, and an "unknown" state
+- Conditional requests to GitHub (`ETag`): with a token, a refresh where nothing changed costs nothing against the rate limit
 - Demo mode with editable mock data
 - Click empty space to clear the selection
 
 **Not built yet** (measured against [docs/02-requirements.md](docs/02-requirements.md))
 - Jenkins and GitLab adapters (the architecture supports them; only GitHub exists)
-- Conditional requests to GitHub (`ETag`), which cap how many services fit in the rate limit
 - Keyboard activation of planets, a visible "last refreshed" indicator, a pulse on running planets, zoom/pan
 - A configurable frontend refresh interval (the backend's is configurable)
 - Authentication, a database, alerting and history (all deliberately out of scope for now)

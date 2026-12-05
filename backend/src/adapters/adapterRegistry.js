@@ -11,6 +11,11 @@ export function createAdapterRegistry(adapters) {
       return adapter
     },
     /** dataSource values that can be tracked (used to validate services.json). */
-    supportedSources: () => [...byId.keys()]
+    supportedSources: () => [...byId.keys()],
+    /** Upstream stats from the adapters that report them, keyed by adapter id. */
+    stats: () =>
+      Object.fromEntries(
+        adapters.filter((adapter) => typeof adapter.stats === 'function').map((adapter) => [adapter.id, adapter.stats()])
+      )
   }
 }
