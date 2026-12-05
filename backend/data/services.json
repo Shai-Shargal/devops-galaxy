@@ -11,35 +11,36 @@
       "workflow": "ci.yml"
     },
     {
-      "id": "vite",
-      "name": "Vite",
-      "description": "Frontend build tool",
-      "team": "Frontend Tooling",
+      "id": "payment-service",
+      "name": "Payment Service",
+      "description": "Demo: validates payments (github.com/Shai-Shargal/galaxy-demo)",
+      "team": "Demo",
       "dataSource": "github",
-      "dataSourceId": "vitejs/vite",
+      "dataSourceId": "Shai-Shargal/galaxy-demo",
       "branch": "main",
-      "workflow": "ci.yml"
+      "workflow": "payment-service.yml"
     },
     {
-      "id": "express",
-      "name": "Express",
-      "description": "Node.js web framework",
-      "team": "Backend Frameworks",
+      "id": "api-service",
+      "name": "API Service",
+      "description": "Demo: request handler for /health and /orders",
+      "team": "Demo",
       "dataSource": "github",
-      "dataSourceId": "expressjs/express",
-      "branch": "master",
-      "workflow": "ci.yml"
+      "dataSourceId": "Shai-Shargal/galaxy-demo",
+      "branch": "main",
+      "workflow": "api-service.yml",
+      "dependsOn": ["payment-service"]
     },
     {
-      "id": "fastify",
-      "name": "Fastify",
-      "description": "Fast Node.js web framework",
-      "team": "Backend Frameworks",
+      "id": "frontend-service",
+      "name": "Frontend Service",
+      "description": "Demo: static page listing the orders",
+      "team": "Demo",
       "dataSource": "github",
-      "dataSourceId": "fastify/fastify",
+      "dataSourceId": "Shai-Shargal/galaxy-demo",
       "branch": "main",
-      "workflow": "ci.yml",
-      "dependsOn": ["express"]
+      "workflow": "frontend-service.yml",
+      "dependsOn": ["api-service"]
     }
   ]
 }

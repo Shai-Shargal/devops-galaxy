@@ -37,8 +37,10 @@ curl localhost:3000/api/services/vite/pipeline
 
 ## Tracking a service
 
-Add an entry to `data/services.json` (the checked-in entries are public repos
-included as working samples; replace them with your own):
+Add an entry to `data/services.json`. The checked-in entries are this repo's own
+CI plus the three services of [galaxy-demo](https://github.com/Shai-Shargal/galaxy-demo),
+a sample project made for this dashboard (its README explains how to turn each
+pipeline green, red or orange on demand). Replace them with your own:
 
 ```json
 {
