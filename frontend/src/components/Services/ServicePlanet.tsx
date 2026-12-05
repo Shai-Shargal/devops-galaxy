@@ -10,6 +10,7 @@
 
 import React, { FC, CSSProperties } from 'react'
 import type { Service } from '../../types'
+import { buttonKeyAction } from '../../utils/keyboard'
 
 /**
  * Status to color mapping
@@ -43,6 +44,23 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, onSelect, 
     onSelect(service.id)
   }
 
+  // role="button" gives no keyboard behaviour by itself: Enter and Space must do what a click does
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.target !== e.currentTarget) return
+    const action = buttonKeyAction('keydown', e.key)
+    if (action === 'ignore') return
+    e.preventDefault() // Space would otherwise scroll the page
+    if (action === 'activate') onSelect(service.id)
+  }
+
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.target !== e.currentTarget) return
+    if (buttonKeyAction('keyup', e.key) === 'activate') {
+      e.preventDefault()
+      onSelect(service.id)
+    }
+  }
+
   const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>): void => {
     e.currentTarget.classList.add('hovered')
   }
@@ -63,6 +81,8 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, onSelect, 
       className={`service-planet ${service.status} ${isSelected ? 'selected' : ''}`}
       style={styles}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
+      onKeyUp={handleKeyUp}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       role="button"

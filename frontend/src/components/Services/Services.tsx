@@ -99,6 +99,27 @@ const Services: FC<ServicesProps> = ({
     return getDependents(selectedService.id)
   }, [selectedService, getDependents])
 
+  // Close the panel from the keyboard or its X button, and give keyboard focus back to the
+  // planet that opened it: the panel (which has focus) is about to disappear.
+  const closeSelected = useCallback((): void => {
+    const id = selectedServiceRef.current?.id
+    clearSelection()
+    if (id) planetsRef.current[id]?.focus({ preventScroll: true })
+  }, [clearSelection])
+
+  // Escape closes the panel wherever the focus is. A handler that already used the key
+  // (cancelling an edit) calls preventDefault, which is how it says "not this time".
+  useEffect(() => {
+    if (!selectedService) return
+
+    const handleEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !event.defaultPrevented) closeSelected()
+    }
+
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [selectedService, closeSelected])
+
   // Clicking empty space clears the selection. This needs a document-level
   // listener: the container is pointer-events:none (so the galaxy canvas stays
   // interactive), which means empty-space clicks land on the canvas and never
@@ -162,7 +183,7 @@ const Services: FC<ServicesProps> = ({
           dependencies={selectedDependencies}
           dependents={selectedDependents}
           readOnly={readOnly}
-          onClose={clearSelection}
+          onClose={closeSelected}
           onUpdateService={updateService}
         />
       )}

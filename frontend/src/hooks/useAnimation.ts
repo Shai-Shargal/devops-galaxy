@@ -89,8 +89,10 @@ export function useAnimation(
      * No React state updates - pure DOM manipulation
      */
     const animate = () => {
-      // Only rotate if detail panel is closed
-      if (!selectedServiceRef.current) {
+      // Hold still while the detail panel is open, and while a planet has KEYBOARD focus so
+      // its focus ring is not a moving target. (:focus-visible is false after a mouse click.)
+      const keyboardFocus = document.activeElement?.matches('.service-planet:focus-visible') ?? false
+      if (!selectedServiceRef.current && !keyboardFocus) {
         rotationRef.current += ANIMATION_CONFIG.ROTATION_SPEED
       }
 

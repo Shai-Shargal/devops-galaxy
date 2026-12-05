@@ -29,14 +29,32 @@
   backface-visibility: hidden;
   -webkit-font-smoothing: antialiased;
   /* CRITICAL: Prevent layout thrashing */
-  /* contain: layout paint isolates this element from parent layout calculations */
-  contain: layout paint;
+  /* contain: layout isolates this element from parent layout calculations.
+     NOT "paint": paint containment clips everything outside the 12px box, which hid the
+     name label (it sits below the dot) and so the label never showed on hover, on selection
+     or on keyboard focus. */
+  contain: layout;
   /* NO transition - animation updates 60x per second */
   /* Any transition would conflict with continuous updates */
 }
 
 .service-planet:hover {
   z-index: 100;
+}
+
+/* Keyboard focus (not mouse clicks): a clear ring, and the name label so you can see which
+   planet you are on. The default outline is replaced, not just removed. */
+.service-planet:focus-visible {
+  outline: none;
+  z-index: 100;
+}
+
+.service-planet:focus-visible .planet-circle {
+  box-shadow: 0 0 0 2px #0f1419, 0 0 0 4px #ffffff, 0 0 12px var(--status-color);
+}
+
+.service-planet:focus-visible .planet-label {
+  opacity: 1;
 }
 
 .service-planet.selected {
@@ -169,6 +187,11 @@
 }
 
 /* ==================== SERVICE DETAIL PANEL ==================== */
+
+.service-detail-panel:focus {
+  /* it is focused programmatically when opened, as a container, not as a control */
+  outline: none;
+}
 
 .service-detail-panel {
   /* Positioned inside the galaxy area (.services-container fills it), not against the

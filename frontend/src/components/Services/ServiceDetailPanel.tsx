@@ -12,7 +12,7 @@
  * - Toggle edit mode
  */
 
-import { useState, FC, Dispatch, SetStateAction } from 'react'
+import { useEffect, useRef, useState, FC, Dispatch, KeyboardEvent, SetStateAction } from 'react'
 import { getUserMessage } from '../../errors'
 import type {
   Service,
@@ -93,6 +93,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
 }) => {
   const [isEditMode, setIsEditMode] = useState<boolean>(false)
   const [editData, setEditData] = useState<EditData | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const [saving, setSaving] = useState<boolean>(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -161,8 +162,46 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
     setIsEditMode(false)
   }
 
+  // Move keyboard focus into the panel when a service is opened, so a keyboard user does not
+  // have to Tab through every remaining planet to reach it. Keyed on the id, not the service
+  // object: a background refresh replaces the object and must not steal focus again.
+  useEffect(() => {
+    panelRef.current?.focus({ preventScroll: true })
+  }, [service.id])
+
+  // The Edit button (and later the Save/Cancel buttons) is removed from the page as the mode
+  // changes, and focus on a removed element falls back to <body>, outside the panel, where
+  // Escape would close the whole panel and lose the edit. So keep focus inside the panel:
+  // into the first field when editing starts, back onto Edit when it ends.
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    if (isEditMode) {
+      panelRef.current?.querySelector<HTMLElement>('.edit-mode select, .edit-mode input, .edit-mode textarea')?.focus()
+    } else if (wasEditing.current) {
+      panelRef.current?.querySelector<HTMLElement>('.btn-edit')?.focus()
+    }
+    wasEditing.current = isEditMode
+  }, [isEditMode])
+
+  // While editing, Escape cancels the edit first, so closing the panel cannot silently throw
+  // the changes away. Otherwise it falls through to the document-level handler, which closes.
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === 'Escape' && isEditMode) {
+      e.preventDefault()
+      e.stopPropagation()
+      cancelEdit()
+    }
+  }
+
   return (
-    <div className="service-detail-panel">
+    <div
+      ref={panelRef}
+      className="service-detail-panel"
+      role="dialog"
+      aria-label={`${service.name} details`}
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+    >
       {/* Header */}
       <div className="detail-header">
         <div className="detail-title">
