@@ -171,12 +171,16 @@
 /* ==================== SERVICE DETAIL PANEL ==================== */
 
 .service-detail-panel {
-  position: fixed;
+  /* Positioned inside the galaxy area (.services-container fills it), not against the
+     viewport, so it always starts below the header and ends above the footer, whatever
+     height they are. (It used to be position: fixed with a hard-coded top: 60px, which
+     covered part of the header on every window size.) */
+  position: absolute;
   right: 0;
-  top: 60px;
+  top: 0;
   bottom: 0;
   width: 400px;
-  max-width: 90vw;
+  max-width: 90%;
   background-color: #111827;
   border-left: 1px solid #2d3748;
   box-shadow: none;
@@ -486,7 +490,8 @@
     animation: slideInUp 300ms ease-out;
     top: auto;
     bottom: 0;
-    max-height: 80vh;
+    /* a share of the galaxy area, not of the viewport: it can never reach up into the header */
+    max-height: 80%;
   }
 
   @keyframes slideInUp {
