@@ -23,6 +23,9 @@ yarn-error.log*
 .env
 .env.local
 
+# Private service entries (see backend/README.md, "Private repositories")
+backend/data/*.local.json
+
 # Local tooling artefacts
 .vite/
 Trace-*.json.gz

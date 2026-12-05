@@ -115,12 +115,31 @@ export function createServiceRegistry(services) {
   }
 }
 
-export function loadServiceRegistry(file, options) {
+function readServicesFile(file) {
   let raw
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'))
   } catch (err) {
     throw new Error(`Could not read services config "${file}": ${err.message}`, { cause: err })
   }
-  return createServiceRegistry(parseServices(raw, options))
+  if (!raw || !Array.isArray(raw.services)) {
+    throw new Error(`services config "${file}" must be an object with a "services" array`)
+  }
+  return raw.services
+}
+
+/**
+ * Load the registry from one services file, or from several that are merged in
+ * order. Several files let private entries live in a git-ignored local file
+ * next to the committed one. The merged list is validated as a whole, so ids
+ * must be unique across files and `dependsOn` may point at a service from any
+ * file.
+ */
+export function loadServiceRegistry(files, options) {
+  const list = [files].flat()
+  if (list.length === 0) {
+    throw new Error('loadServiceRegistry needs at least one services file')
+  }
+  const services = list.flatMap(readServicesFile)
+  return createServiceRegistry(parseServices({ services }, options))
 }

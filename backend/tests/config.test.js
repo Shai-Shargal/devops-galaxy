@@ -10,7 +10,8 @@ describe('loadConfig', () => {
     assert.equal(c.githubApiUrl, 'https://api.github.com')
     assert.deepEqual(c.corsOrigins, ['http://localhost:5173'])
     assert.equal(c.nodeEnv, 'development')
-    assert.match(c.servicesFile, /data\/services\.json$/)
+    assert.equal(c.servicesFiles.length, 1)
+    assert.match(c.servicesFiles[0], /data\/services\.json$/)
   })
 
   test('polls every 5 minutes without a token (60 requests/hour budget)', () => {
@@ -33,6 +34,25 @@ describe('loadConfig', () => {
 
   test('strips trailing slashes from the API URL', () => {
     assert.equal(loadConfig({ GITHUB_API_URL: 'https://ghe.test/api/v3//' }).githubApiUrl, 'https://ghe.test/api/v3')
+  })
+
+  test('SERVICES_FILE can list several files, in order, ignoring spaces and blanks', () => {
+    const c = loadConfig({ SERVICES_FILE: 'data/services.json, data/services.local.json ,' })
+    assert.deepEqual(c.servicesFiles, ['data/services.json', 'data/services.local.json'])
+  })
+
+  test('a single SERVICES_FILE still works', () => {
+    assert.deepEqual(loadConfig({ SERVICES_FILE: '/etc/galaxy/services.json' }).servicesFiles, [
+      '/etc/galaxy/services.json'
+    ])
+  })
+
+  test('a blank or comma-only SERVICES_FILE falls back to the default file', () => {
+    for (const SERVICES_FILE of ['', '   ', ' , ,']) {
+      const c = loadConfig({ SERVICES_FILE })
+      assert.equal(c.servicesFiles.length, 1, JSON.stringify(SERVICES_FILE))
+      assert.match(c.servicesFiles[0], /data\/services\.json$/)
+    }
   })
 
   test('parses comma-separated CORS origins', () => {

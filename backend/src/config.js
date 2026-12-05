@@ -21,6 +21,15 @@ function parseInteger(name, raw, { min, max }) {
   return value
 }
 
+/** Split a comma-separated list, dropping blanks; use `fallback` when nothing is left. */
+function parseFileList(raw, fallback) {
+  const files = (raw ?? '')
+    .split(',')
+    .map((file) => file.trim())
+    .filter(Boolean)
+  return files.length > 0 ? files : [fallback]
+}
+
 export function loadConfig(env = process.env) {
   const githubToken = env.GITHUB_TOKEN?.trim() || null
 
@@ -40,7 +49,8 @@ export function loadConfig(env = process.env) {
     githubToken,
     githubApiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
     refreshIntervalMs,
-    servicesFile: env.SERVICES_FILE || DEFAULT_SERVICES_FILE,
+    // One or more services files (comma-separated), merged in order
+    servicesFiles: parseFileList(env.SERVICES_FILE, DEFAULT_SERVICES_FILE),
     // Comma-separated list of browser origins allowed to call the API.
     corsOrigins: (env.CORS_ORIGINS || 'http://localhost:5173')
       .split(',')

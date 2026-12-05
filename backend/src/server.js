@@ -15,7 +15,7 @@ const config = loadConfig()
 const adapters = createAdapterRegistry([
   createGithubAdapter({ token: config.githubToken, apiUrl: config.githubApiUrl })
 ])
-const registry = loadServiceRegistry(config.servicesFile, {
+const registry = loadServiceRegistry(config.servicesFiles, {
   supportedSources: adapters.supportedSources()
 })
 const aggregator = createPipelineAggregator({ registry, adapters })

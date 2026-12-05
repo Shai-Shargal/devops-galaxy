@@ -32,7 +32,7 @@ curl localhost:3000/api/services/vite/pipeline
 | `GITHUB_TOKEN` | _unset_ | Optional for public repos, required for private ones. Read-only access is enough. |
 | `REFRESH_INTERVAL` | `30000` with a token, `300000` without | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API. |
-| `SERVICES_FILE` | `data/services.json` | Path to the service registry. |
+| `SERVICES_FILE` | `data/services.json` | The service registry file, or several separated by commas (merged in order; see "Private repositories"). |
 | `GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise. |
 
 ## Tracking a service
@@ -57,6 +57,24 @@ pipeline green, red or orange on demand). Replace them with your own:
 
 `id`, `name`, `team`, `dataSource` and `dataSourceId` are required. The file is
 validated at startup, so mistakes fail fast with a clear message.
+
+### Private repositories
+
+If this repo is public, don't list a private repo in the committed `data/services.json`: that
+publishes its name. Put private services in `data/services.local.json` instead (same format,
+git-ignored) and load both files:
+
+```
+SERVICES_FILE=data/services.json,data/services.local.json
+```
+
+Relative paths are resolved from where the backend is started (`backend/`). Ids must be unique
+across the files, and a local entry can `dependsOn` a service from the committed file. The
+committed file must stand on its own, so it must not depend on anything that is only in a local file.
+
+The token needs access to the private repo. For a fine-grained token that means adding the repo
+under "Repository access" and keeping **Actions: Read-only**. A **404** on a private repo means
+the token cannot see it; a **403** usually means the Actions permission is missing.
 
 **Set `workflow`.** Without it, the newest run of *any* workflow counts, so a
 labeler or a nightly job can decide your service's colour. Name the workflow
