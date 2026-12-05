@@ -148,7 +148,7 @@ and a changed run list always comes back as a normal 200, so a 304 can never hid
 Implemented (details in [`docs/06-api-design.md`](../docs/06-api-design.md)):
 
 - `GET /api/health` (status, last refresh, rate-limit pause, and GitHub request stats)
-- `GET /api/services` (add `?include=pipeline` to embed each service's pipeline: one request instead of one per service; every item also lists `dependsOn`)
+- `GET /api/services` (also returns the server's `timestamp` and `refreshIntervalMs`, so a client can tell how old each service's `lastUpdated` is and whether a refresh is overdue; add `?include=pipeline` to embed each service's pipeline: one request instead of one per service; every item also lists `dependsOn`)
 - `GET /api/services/:id`
 - `GET /api/services/:id/pipeline`
 

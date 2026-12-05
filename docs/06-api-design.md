@@ -53,7 +53,10 @@ extends the spec below:
 - **`lastUpdated`** is when the data was last fetched successfully (`null` if never).
 - **Pipeline extras:** `jobs` (every job, with its stage), `runId`, `runUrl`.
   `stages` only includes stages that have a matching job, and durations are seconds.
-- **`GET /api/services`** items also carry `dependsOn`, and `?include=pipeline` embeds each
+- **`GET /api/services`** also returns the server's `timestamp` and `refreshIntervalMs`. A client
+  subtracts a service's `lastUpdated` from that `timestamp` to get the age of its data on the
+  server's clock (immune to browser clock differences), and compares it with the interval to tell
+  whether a refresh is overdue. Items also carry `dependsOn`, and `?include=pipeline` embeds each
   service's `pipeline` (or `null`), so a client can render everything in one request.
 - **`GET /api/services/:id`** also returns `branch` and the optional `workflow`;
   `createdAt` / `updatedAt` are omitted (no source for them).

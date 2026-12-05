@@ -23,6 +23,7 @@ import type {
 // Explicit .ts extension: this module is run directly by Node's test runner, which cannot resolve extensionless imports
 import { thetaForSlot } from '../utils/spiralLayout.ts'
 import type { SlotLayout } from '../utils/spiralLayout.ts'
+import type { Freshness } from '../utils/freshness.ts'
 
 // ---- What the backend sends (docs/06-api-design.md, backend/README.md) ----
 
@@ -182,6 +183,33 @@ export function mapApiService(api: ApiService, index: number, layout: SlotLayout
     lastUpdate: api.lastUpdated ?? null,
     pipeline: mapPipeline(api.pipeline),
     ...(api.error && { error: api.error })
+  }
+}
+
+/**
+ * How old the data in an /api/services response is, and how often it is meant to refresh.
+ *
+ * The age is the oldest service's: `timestamp` (the server's clock when it built the response)
+ * minus that service's `lastUpdated`. Both are server times, so the result does not depend on
+ * the browser's clock. Services that were never fetched have no `lastUpdated` and are skipped.
+ * Never throws: a malformed body just yields "unknown".
+ */
+export function computeFreshness(body: unknown): Freshness {
+  const record = isRecord(body) ? body : {}
+  const serverNow = typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : NaN
+  const services: unknown[] = Array.isArray(record.services) ? record.services : []
+
+  const ages = services
+    .map((service) =>
+      isRecord(service) && typeof service.lastUpdated === 'string' ? serverNow - Date.parse(service.lastUpdated) : NaN
+    )
+    .filter(Number.isFinite)
+    .map((age) => Math.max(0, age)) // an update stamped just after the response (jitter) is 0 old, not negative
+
+  const interval = record.refreshIntervalMs
+  return {
+    dataAgeMs: ages.length > 0 ? Math.max(...ages) : null,
+    refreshIntervalMs: typeof interval === 'number' && Number.isFinite(interval) && interval > 0 ? interval : null
   }
 }
 

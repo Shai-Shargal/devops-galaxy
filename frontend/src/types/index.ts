@@ -4,6 +4,8 @@
  * Central location for all TypeScript types and interfaces used throughout the application.
  */
 
+import type { Freshness } from '../utils/freshness'
+
 /**
  * Health of a CI/CD pipeline: passing, running, or failing
  */
@@ -19,6 +21,12 @@ export type ServiceStatus = HealthStatus | 'unknown'
  * Pipeline Stage Status - represents the status of individual build stages
  */
 export type StageStatus = 'passed' | 'failed' | 'running' | 'skipped'
+
+/**
+ * How fresh the data on screen is, plus when it arrived (browser monotonic clock,
+ * performance.now()), so its age can be kept counting up between refreshes.
+ */
+export type FreshnessSnapshot = Freshness & { receivedAt: number }
 
 /**
  * Position on the Archimedean spiral
@@ -136,6 +144,8 @@ export interface UseServicesReturn {
   readOnly: boolean
   /** The latest live refresh failed; `services` is the last known state */
   refreshError: string | null
+  /** How old the data is; null for sources that do not report it (mock data) */
+  freshness: FreshnessSnapshot | null
   /** How many services the data source returned beyond SPIRAL_CONFIG.MAX_SERVICES; they are not shown */
   hiddenServices: number
 

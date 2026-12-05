@@ -9,6 +9,7 @@
  */
 
 import type { Service } from '../types'
+import type { Freshness } from '../utils/freshness'
 
 /**
  * What a repository implementation supports, so the UI can adapt
@@ -34,6 +35,12 @@ export interface IServiceRepository {
    * Get all services
    */
   getServices(): Promise<Service[]>
+
+  /**
+   * How old the data returned by the most recent getServices() call is, or null when this
+   * data source has no notion of freshness (e.g. in-memory mock data).
+   */
+  getFreshness(): Freshness | null
 
   /**
    * Get a single service by ID
@@ -81,6 +88,11 @@ export interface IServiceRepository {
  */
 export abstract class ServiceRepository implements IServiceRepository {
   abstract readonly capabilities: RepositoryCapabilities
+
+  getFreshness(): Freshness | null {
+    return null
+  }
+
   abstract getServices(): Promise<Service[]>
   abstract getServiceById(id: string): Promise<Service>
   abstract addService(service: Omit<Service, 'id' | 'position' | 'lastUpdate'>): Promise<Service>

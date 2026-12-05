@@ -19,7 +19,7 @@ import { serviceRepository } from '@services'
 import { handleErrorWithMessage } from '@errors'
 import { SPIRAL_CONFIG } from '@config'
 import { capServices } from '@utils/spiralLayout'
-import type { Service, NewServiceInput, Pipeline, UseServicesReturn, ServiceStats } from '@types'
+import type { Service, NewServiceInput, Pipeline, UseServicesReturn, ServiceStats, FreshnessSnapshot } from '@types'
 
 /**
  * Fill in mock defaults for a new service.
@@ -85,6 +85,15 @@ function reportAndRethrow(err: unknown, context: string): never {
 }
 
 /**
+ * Freshness of the data the repository just returned, stamped with the browser's monotonic
+ * clock so the age can keep counting up. null when the data source does not report freshness.
+ */
+function snapshotFreshness(): FreshnessSnapshot | null {
+  const freshness = serviceRepository.getFreshness()
+  return freshness && { ...freshness, receivedAt: performance.now() }
+}
+
+/**
  * Custom hook for services state and operations
  *
  * Returns:
@@ -105,6 +114,7 @@ export function useServices(): UseServicesReturn {
   const [error, setError] = useState<string | null>(null)
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const [hiddenServices, setHiddenServices] = useState<number>(0)
+  const [freshness, setFreshness] = useState<FreshnessSnapshot | null>(null)
   const { readOnly, pollIntervalMs } = serviceRepository.capabilities
 
   // Initialize services from data layer
@@ -116,6 +126,7 @@ export function useServices(): UseServicesReturn {
         const { shown, hidden } = capServices(await serviceRepository.getServices(), SPIRAL_CONFIG.MAX_SERVICES)
         setServices(shown)
         setHiddenServices(hidden)
+        setFreshness(snapshotFreshness())
         setError(null)
       } catch (err) {
         const errorMessage = handleErrorWithMessage(
@@ -150,6 +161,7 @@ export function useServices(): UseServicesReturn {
         setServices((prev) => (JSON.stringify(prev) === JSON.stringify(shown) ? prev : shown))
         setSelectedService((prev) => (prev ? (shown.find((s) => s.id === prev.id) ?? null) : prev))
         setHiddenServices(hidden)
+        setFreshness(snapshotFreshness())
         setRefreshError(null)
       } catch (err) {
         if (cancelled) return
@@ -262,6 +274,7 @@ export function useServices(): UseServicesReturn {
     readOnly,
     refreshError,
     hiddenServices,
+    freshness,
 
     // Selection methods
     selectService,

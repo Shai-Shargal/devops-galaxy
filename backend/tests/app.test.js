@@ -4,7 +4,7 @@ import { createApp } from '../src/app.js'
 import { createServiceRegistry } from '../src/services/serviceRegistry.js'
 import { makeService, silentLogger } from './helpers.js'
 
-const config = { corsOrigins: ['http://localhost:5173'], githubToken: null }
+const config = { corsOrigins: ['http://localhost:5173'], githubToken: null, refreshIntervalMs: 30_000 }
 
 const services = [
   makeService({ id: 'ok', name: 'OK Service', workflow: 'ci.yml', dependsOn: ['bad'] }),
@@ -72,6 +72,18 @@ describe('GET /api/services', () => {
     assert.equal(stale.stale, true)
     assert.equal(stale.error, 'upstream down')
     assert.equal(stale.status, 'red')
+  })
+
+  test('tells the client how often the backend refreshes, so it can judge whether data is overdue', async () => {
+    const body = await (await api('/api/services')).json()
+    assert.equal(body.refreshIntervalMs, 30_000)
+  })
+
+  test('the list carries the server clock (timestamp), which a client needs to measure data age without trusting its own clock', async () => {
+    const before = Date.now()
+    const body = await (await api('/api/services')).json()
+    const stamp = Date.parse(body.timestamp)
+    assert.ok(stamp >= before - 1 && stamp <= Date.now() + 1)
   })
 
   test('includes dependsOn on every item', async () => {

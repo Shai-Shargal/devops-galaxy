@@ -8,7 +8,8 @@
  */
 
 import { ServiceRepository, type RepositoryCapabilities } from './serviceRepository'
-import { mapApiServices, ApiContractError } from './apiMapper'
+import { mapApiServices, computeFreshness, ApiContractError } from './apiMapper'
+import type { Freshness } from '../utils/freshness'
 import { AppError, ApiResponseError, NetworkError, NotFoundError, ReadOnlyError } from '../errors'
 import { API_CONFIG, SPIRAL_CONFIG } from '../config'
 import type { Service } from '../types'
@@ -29,8 +30,15 @@ export class RealServiceRepository extends ServiceRepository {
     pollIntervalMs: API_CONFIG.POLL_INTERVAL_MS
   }
 
+  /** Freshness of the most recent successful getServices() call */
+  private freshness: Freshness | null = null
+
   constructor(private readonly http: HttpGet) {
     super()
+  }
+
+  override getFreshness(): Freshness | null {
+    return this.freshness
   }
 
   /**
@@ -53,7 +61,10 @@ export class RealServiceRepository extends ServiceRepository {
     }
 
     try {
-      return mapApiServices(body, LAYOUT)
+      const services = mapApiServices(body, LAYOUT)
+      // Only after the body mapped cleanly, so a malformed response never replaces good freshness
+      this.freshness = computeFreshness(body)
+      return services
     } catch (err) {
       if (err instanceof ApiContractError) throw new ApiResponseError(err.message)
       throw err

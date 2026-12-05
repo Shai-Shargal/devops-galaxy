@@ -24,7 +24,10 @@ export function createApp({ config, registry, aggregator, logger = console }) {
     })
   })
 
-  app.use('/api/services', createServicesRouter({ registry, aggregator }))
+  app.use(
+    '/api/services',
+    createServicesRouter({ registry, aggregator, refreshIntervalMs: config.refreshIntervalMs })
+  )
 
   app.use((req, res, next) => {
     next(new HttpError(404, 'Not found', { path: req.path }))

@@ -15,7 +15,7 @@
 import { Router } from 'express'
 import { HttpError } from '../errors.js'
 
-export function createServicesRouter({ registry, aggregator }) {
+export function createServicesRouter({ registry, aggregator, refreshIntervalMs = null }) {
   const router = Router()
 
   function requireService(id) {
@@ -49,7 +49,10 @@ export function createServicesRouter({ registry, aggregator }) {
         ...(view.error && { error: view.error.message })
       }
     })
-    res.json({ services, count: services.length, timestamp: new Date().toISOString() })
+    // `timestamp` is the server's clock; `refreshIntervalMs` is how often the data is meant to be
+    // refreshed. Together with each service's `lastUpdated` they let a client work out how old
+    // the data is, and whether it is overdue, without trusting its own clock.
+    res.json({ services, count: services.length, timestamp: new Date().toISOString(), refreshIntervalMs })
   })
 
   router.get('/:id', (req, res) => {

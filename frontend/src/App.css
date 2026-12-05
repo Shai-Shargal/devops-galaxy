@@ -23,8 +23,21 @@
 
 .header-title {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 0;
+}
+
+/* Sits under the title text, i.e. past the 64px logo */
+.refresh-indicator {
+  margin-left: 64px;
+  font-size: 11px;
+  color: #9ca3af;
+  white-space: nowrap;
+}
+
+.refresh-indicator.overdue {
+  color: #fbbf24;
 }
 
 .header-title h1 {

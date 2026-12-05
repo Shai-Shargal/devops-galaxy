@@ -6,7 +6,7 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { mapApiServices, mapApiService, ApiContractError } from './apiMapper.ts'
+import { mapApiServices, mapApiService, computeFreshness, ApiContractError } from './apiMapper.ts'
 import type { ApiService, ApiPipeline } from './apiMapper.ts'
 
 const layout = { initialTheta: 0.5, thetaStep: 1.4 }
@@ -213,3 +213,63 @@ describe('mapApiServices', () => {
     )
   })
 })
+
+describe('computeFreshness', () => {
+  // All ages are measured on the SERVER's clock: response timestamp minus each service's lastUpdated
+  const at = (iso: string) => iso
+  const body = (timestamp: string | undefined, updates: Array<string | null>, refreshIntervalMs?: unknown) => ({
+    timestamp,
+    refreshIntervalMs,
+    services: updates.map((lastUpdated, i) => ({ id: 's' + i, lastUpdated }))
+  })
+
+  test('the age is that of the OLDEST service, so one stale service is not hidden by fresh ones', () => {
+    const f = computeFreshness(
+      body(at('2026-09-04T10:10:00Z'), ['2026-09-04T10:09:55Z', '2026-09-04T10:08:30Z', '2026-09-04T10:09:40Z'])
+    )
+    assert.equal(f.dataAgeMs, 90_000)
+  })
+
+  test('a service whose refreshes keep failing (very old lastUpdated) drives the age', () => {
+    const f = computeFreshness(body(at('2026-09-04T10:10:00Z'), ['2026-09-04T10:09:58Z', '2026-09-04T10:00:00Z']))
+    assert.equal(f.dataAgeMs, 10 * 60_000)
+  })
+
+  test('services never fetched (null) are ignored; if none has data the age is null', () => {
+    assert.equal(computeFreshness(body(at('2026-09-04T10:10:00Z'), [null, '2026-09-04T10:09:50Z'])).dataAgeMs, 10_000)
+    assert.equal(computeFreshness(body(at('2026-09-04T10:10:00Z'), [null, null])).dataAgeMs, null)
+  })
+
+  test("uses the server's timestamp, not the browser's clock: a wildly different local clock changes nothing", () => {
+    // 2001 is nowhere near the machine's real date, so any use of Date.now() would give a huge number
+    const f = computeFreshness(body(at('2001-01-01T00:10:00Z'), ['2001-01-01T00:09:55Z']))
+    assert.equal(f.dataAgeMs, 5_000)
+  })
+
+  test('an update stamped slightly after the response (clock jitter) is clamped to 0, never negative', () => {
+    assert.equal(computeFreshness(body(at('2026-09-04T10:10:00Z'), ['2026-09-04T10:10:02Z'])).dataAgeMs, 0)
+  })
+
+  test('unparseable or missing timestamps give no age rather than NaN', () => {
+    assert.equal(computeFreshness(body(undefined, ['2026-09-04T10:09:55Z'])).dataAgeMs, null)
+    assert.equal(computeFreshness(body('not a date', ['2026-09-04T10:09:55Z'])).dataAgeMs, null)
+    assert.equal(computeFreshness(body(at('2026-09-04T10:10:00Z'), ['yesterday'])).dataAgeMs, null)
+  })
+
+  test('passes the refresh interval through when it is a positive number', () => {
+    assert.equal(computeFreshness(body(at('2026-09-04T10:10:00Z'), [], 30_000)).refreshIntervalMs, 30_000)
+  })
+
+  test('ignores a refresh interval that is missing, zero, negative, infinite or not a number', () => {
+    for (const bad of [undefined, 0, -1, Infinity, NaN, '30000', null]) {
+      assert.equal(computeFreshness(body(at('2026-09-04T10:10:00Z'), [], bad)).refreshIntervalMs, null, String(bad))
+    }
+  })
+
+  test('never throws on a malformed body', () => {
+    for (const bad of [null, undefined, 'x', 42, [], {}, { services: 'nope' }, { services: [null, 5] }]) {
+      assert.deepEqual(computeFreshness(bad), { dataAgeMs: null, refreshIntervalMs: null }, JSON.stringify(bad))
+    }
+  })
+})
+
