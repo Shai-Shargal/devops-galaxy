@@ -92,6 +92,7 @@ devops-galaxy/
 - Galaxy visualization with planets on a rotating spiral, status colours, header counters
 - Up to 50 services, laid out so no two planets ever crowd each other (the backend refuses more; the frontend shows the first 50 and says how many are hidden)
 - The galaxy fits its window: it shrinks to fit phones and short landscape windows (nothing is cut off or drawn over the header) and is centred on the star background. On a small window planets keep their size, so many services sit closer together
+- Running pipelines (orange planets) pulse, so "in progress" does not rely on colour alone; the pulse holds still on hover, selection and keyboard focus, and when reduced motion is requested
 - A freshness indicator under the title ("Updated 12s ago") showing how old the data is, not just when the browser last asked. It is measured on the server's clock, so a wrong browser clock cannot skew it; it follows the oldest service, so one failing refresh shows up; and it turns amber with "overdue" once more than two refresh intervals have passed
 - Works from the keyboard: Tab to a planet, Enter or Space opens its panel (focus moves into it), Escape closes it and puts focus back on the planet. The focused planet shows a ring and its name, and the galaxy holds still while a planet has keyboard focus. Planet names also show on hover and selection (they were clipped and never visible before)
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
@@ -103,7 +104,7 @@ devops-galaxy/
 
 **Not built yet** (measured against [docs/02-requirements.md](docs/02-requirements.md))
 - Jenkins and GitLab adapters (the architecture supports them; only GitHub exists)
-- A pulse on running planets, `prefers-reduced-motion` support, zoom/pan
+- `prefers-reduced-motion` support for the galaxy's rotation and the star background (only the running-planet pulse respects it so far), zoom/pan
 - Keyboard handling for the Add Service dialog (Escape to close, focus kept inside it); arrow-key movement between planets (each planet is currently its own Tab stop)
 - A configurable frontend refresh interval (the backend's is configurable)
 - Authentication, a database, alerting and history (all deliberately out of scope for now)

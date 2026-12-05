@@ -85,6 +85,38 @@
   filter: blur(8px);
 }
 
+/* A running pipeline (orange) breathes: its glow swells and fades, so "in progress" is not
+   told by colour alone. It holds still on hover, selection and keyboard focus so those
+   highlight styles show, and for people who ask for less motion. */
+.service-planet.orange .planet-glow {
+  animation: planet-pulse 2s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+.service-planet.orange:hover .planet-glow,
+.service-planet.orange.selected .planet-glow,
+.service-planet.orange:focus-visible .planet-glow {
+  animation: none;
+}
+
+@keyframes planet-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(2.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .service-planet.orange .planet-glow {
+    animation: none;
+  }
+}
+
 /* Main planet circle */
 .planet-circle {
   position: absolute;
