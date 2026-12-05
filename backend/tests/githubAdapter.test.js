@@ -194,14 +194,24 @@ describe('fetchPipeline: errors', () => {
   })
 
   test('a request that times out -> AdapterError mentioning the timeout', async () => {
-    const adapter = adapterWith(
-      (url, { signal }) =>
-        new Promise((resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason))
-        }),
-      { timeoutMs: 20 }
-    )
-    await assert.rejects(adapter.fetchPipeline(makeService()), /timed out after 20ms/)
+    // This fake fetch never settles by itself; only AbortSignal.timeout() wakes it,
+    // and that timer does not keep the event loop alive. With nothing else pending,
+    // Node 22 sees an empty loop and cancels the test ("Promise resolution is still
+    // pending"). The real server always has an open socket, so production is fine.
+    // Hold the loop open ourselves so the test behaves the same on every Node version.
+    const keepAlive = setTimeout(() => {}, 5_000)
+    try {
+      const adapter = adapterWith(
+        (url, { signal }) =>
+          new Promise((resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason))
+          }),
+        { timeoutMs: 20 }
+      )
+      await assert.rejects(adapter.fetchPipeline(makeService()), /timed out after 20ms/)
+    } finally {
+      clearTimeout(keepAlive)
+    }
   })
 
   test('a failure while fetching jobs surfaces as an error (no half-built pipeline)', async () => {
