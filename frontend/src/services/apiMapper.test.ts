@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { mapApiServices, mapApiService, ApiContractError } from './apiMapper.ts'
 import type { ApiService, ApiPipeline } from './apiMapper.ts'
 
-const layout = { initialTheta: 0.5, thetaStep: 1.4, maxTheta: 20 * Math.PI }
+const layout = { initialTheta: 0.5, thetaStep: 1.4 }
 
 const pipeline = (over: Partial<ApiPipeline> = {}): ApiPipeline => ({
   status: 'green',
@@ -166,11 +166,16 @@ describe('mapApiService', () => {
     assert.equal(s.error, 'upstream down')
   })
 
-  test('positions follow list order and wrap around the spiral', () => {
+  test('positions follow list order in fixed steps', () => {
     assert.equal(mapApiService(api(), 0, layout).position.theta, 0.5)
     assert.equal(mapApiService(api(), 2, layout).position.theta, 0.5 + 2 * 1.4)
-    const wrapped = mapApiService(api(), 1000, { ...layout, thetaStep: 1 })
-    assert.ok(wrapped.position.theta >= 0 && wrapped.position.theta < layout.maxTheta)
+  })
+
+  test('positions never wrap back to the start (a wrap would put two planets on top of each other)', () => {
+    const at = (index: number) => mapApiService(api(), index, layout).position.theta
+    for (const index of [45, 46, 50, 1000]) {
+      assert.ok(at(index) > at(index - 1), `service ${index + 1} must be further along than service ${index}`)
+    }
   })
 
   test('rejects an unsupported dataSource', () => {

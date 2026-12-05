@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { writeFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseServices, createServiceRegistry, loadServiceRegistry } from '../src/services/serviceRegistry.js'
+import { readFileSync } from 'node:fs'
+import { parseServices, createServiceRegistry, loadServiceRegistry, MAX_SERVICES } from '../src/services/serviceRegistry.js'
 
 const options = { supportedSources: ['github'] }
 const valid = (over = {}) => ({
@@ -60,6 +61,47 @@ describe('parseServices', () => {
   for (const [name, fn, pattern] of rejects) {
     test(`rejects ${name}`, () => assert.throws(fn, pattern))
   }
+})
+
+describe('service limit', () => {
+  const many = (count) =>
+    Array.from({ length: count }, (_, i) => valid({ id: `svc-${i}`, name: `Service ${i}`, dataSourceId: `acme/svc-${i}` }))
+
+  test('accepts exactly the maximum number of services', () => {
+    assert.equal(parseServices({ services: many(MAX_SERVICES) }, options).length, MAX_SERVICES)
+  })
+
+  test('rejects one more than the maximum, and says what the limit is', () => {
+    assert.throws(
+      () => parseServices({ services: many(MAX_SERVICES + 1) }, options),
+      new RegExp(`${MAX_SERVICES + 1} services.*maximum is ${MAX_SERVICES}`)
+    )
+  })
+
+  test('the limit applies to the merged list when several files are loaded', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'galaxy-limit-'))
+    const half = Math.ceil(MAX_SERVICES / 2) + 1
+    const a = join(dir, 'a.json')
+    const b = join(dir, 'b.json')
+    writeFileSync(a, JSON.stringify({ services: many(half) }))
+    writeFileSync(b, JSON.stringify({ services: many(half).map((s) => ({ ...s, id: `b-${s.id}` })) }))
+    assert.throws(() => loadServiceRegistry([a, b], options), /maximum is/)
+  })
+
+  test('the limit can be lowered for a given call', () => {
+    assert.throws(() => parseServices({ services: many(3) }, { ...options, maxServices: 2 }), /maximum is 2/)
+    assert.equal(parseServices({ services: many(2) }, { ...options, maxServices: 2 }).length, 2)
+  })
+
+  test('is the same number the frontend layout is built for', () => {
+    // If the backend accepted more services than the frontend can lay out without
+    // overlapping, the extra planets would pile up. The two numbers live in two
+    // packages, so this test keeps them in step.
+    const source = readFileSync(new URL('../../frontend/src/config/spiral.config.ts', import.meta.url), 'utf8')
+    const frontendMax = Number(source.match(/const MAX_SERVICES = (\d+)/)?.[1])
+    assert.ok(Number.isInteger(frontendMax), 'could not find "const MAX_SERVICES = <n>" in frontend/src/config/spiral.config.ts')
+    assert.equal(MAX_SERVICES, frontendMax)
+  })
 })
 
 describe('createServiceRegistry', () => {

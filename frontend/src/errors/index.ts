@@ -13,6 +13,7 @@ export {
   ConflictError,
   TimeoutError,
   ReadOnlyError,
+  LimitError,
   ApiResponseError
 } from './types'
 

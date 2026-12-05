@@ -17,6 +17,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { serviceRepository } from '@services'
 import { handleErrorWithMessage } from '@errors'
+import { SPIRAL_CONFIG } from '@config'
+import { capServices } from '@utils/spiralLayout'
 import type { Service, NewServiceInput, Pipeline, UseServicesReturn, ServiceStats } from '@types'
 
 /**
@@ -102,6 +104,7 @@ export function useServices(): UseServicesReturn {
   const [loading, setLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [refreshError, setRefreshError] = useState<string | null>(null)
+  const [hiddenServices, setHiddenServices] = useState<number>(0)
   const { readOnly, pollIntervalMs } = serviceRepository.capabilities
 
   // Initialize services from data layer
@@ -109,8 +112,10 @@ export function useServices(): UseServicesReturn {
     const loadServices = async (): Promise<void> => {
       try {
         setLoading(true)
-        const data = await serviceRepository.getServices()
-        setServices(data)
+        // The layout has room for MAX_SERVICES planets; more would pile up on each other
+        const { shown, hidden } = capServices(await serviceRepository.getServices(), SPIRAL_CONFIG.MAX_SERVICES)
+        setServices(shown)
+        setHiddenServices(hidden)
         setError(null)
       } catch (err) {
         const errorMessage = handleErrorWithMessage(
@@ -139,11 +144,12 @@ export function useServices(): UseServicesReturn {
       if (inFlight || document.hidden) return
       inFlight = true
       try {
-        const data = await serviceRepository.getServices()
+        const { shown, hidden } = capServices(await serviceRepository.getServices(), SPIRAL_CONFIG.MAX_SERVICES)
         if (cancelled) return
         // Keep the same array when nothing changed, to avoid pointless re-renders
-        setServices((prev) => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data))
-        setSelectedService((prev) => (prev ? (data.find((s) => s.id === prev.id) ?? null) : prev))
+        setServices((prev) => (JSON.stringify(prev) === JSON.stringify(shown) ? prev : shown))
+        setSelectedService((prev) => (prev ? (shown.find((s) => s.id === prev.id) ?? null) : prev))
+        setHiddenServices(hidden)
         setRefreshError(null)
       } catch (err) {
         if (cancelled) return
@@ -255,6 +261,7 @@ export function useServices(): UseServicesReturn {
     error,
     readOnly,
     refreshError,
+    hiddenServices,
 
     // Selection methods
     selectService,

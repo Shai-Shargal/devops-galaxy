@@ -24,7 +24,7 @@ export type StageStatus = 'passed' | 'failed' | 'running' | 'skipped'
  * Position on the Archimedean spiral
  */
 export interface Position {
-  theta: number  // Angle position on spiral (0 to 20π)
+  theta: number  // Angle position on spiral (0 to SPIRAL_CONFIG.MAX_THETA)
 }
 
 /**
@@ -136,6 +136,8 @@ export interface UseServicesReturn {
   readOnly: boolean
   /** The latest live refresh failed; `services` is the last known state */
   refreshError: string | null
+  /** How many services the data source returned beyond SPIRAL_CONFIG.MAX_SERVICES; they are not shown */
+  hiddenServices: number
 
   // Selection methods
   selectService: (serviceId: string) => void

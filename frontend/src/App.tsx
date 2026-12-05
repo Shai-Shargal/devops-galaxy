@@ -4,6 +4,7 @@ import Services from './components/Services/Services'
 import AddServiceModal from './components/AddServiceModal'
 import { useServices, useServiceStats } from './hooks/useServices'
 import type { NewServiceInput } from './types'
+import { SPIRAL_CONFIG } from './config'
 import './App.css'
 
 /**
@@ -22,6 +23,7 @@ const App: FC = () => {
     error,
     readOnly,
     refreshError,
+    hiddenServices,
     addService,
     selectedService,
     selectService,
@@ -31,6 +33,7 @@ const App: FC = () => {
     getDependents
   } = useServices()
   const stats = useServiceStats(services)
+  const atServiceLimit = services.length >= SPIRAL_CONFIG.MAX_SERVICES
   const [isAddServiceModalOpen, setIsAddServiceModalOpen] = useState<boolean>(false)
 
   /**
@@ -82,7 +85,12 @@ const App: FC = () => {
                 <button
                   className="btn-add-service"
                   onClick={() => setIsAddServiceModalOpen(true)}
-                  title="Create a new mock service"
+                  disabled={atServiceLimit}
+                  title={
+                    atServiceLimit
+                      ? `Service limit reached (${SPIRAL_CONFIG.MAX_SERVICES}): remove one to add another`
+                      : 'Create a new mock service'
+                  }
                 >
                   + Add Service
                 </button>
@@ -94,9 +102,19 @@ const App: FC = () => {
 
       <main className="main">
         <Galaxy />
-        {refreshError && (
-          <div className="refresh-banner" role="alert">
-            Live data unavailable, showing the last known state. {refreshError}
+        {(hiddenServices > 0 || refreshError) && (
+          <div className="status-stack">
+            {hiddenServices > 0 && (
+              <div className="limit-notice" role="status">
+                Showing the first {SPIRAL_CONFIG.MAX_SERVICES} of {SPIRAL_CONFIG.MAX_SERVICES + hiddenServices} services:
+                the galaxy has room for {SPIRAL_CONFIG.MAX_SERVICES}.
+              </div>
+            )}
+            {refreshError && (
+              <div className="refresh-banner" role="alert">
+                Live data unavailable, showing the last known state. {refreshError}
+              </div>
+            )}
           </div>
         )}
         {!loading && !error && (

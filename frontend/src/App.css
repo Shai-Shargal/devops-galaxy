@@ -82,6 +82,16 @@
   background-color: rgba(255, 255, 255, 0.08);
 }
 
+.btn-add-service:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-add-service:disabled:hover {
+  background-color: transparent;
+  border-color: #4b5563;
+}
+
 .stat-item {
   display: flex;
   flex-direction: column;
@@ -114,12 +124,28 @@
   border-top-color: #64748b;
 }
 
-.refresh-banner {
+/* Bottom-left messages, stacked so they can never overlap each other */
+.status-stack {
   position: fixed;
   left: 16px;
   bottom: 12px;
   z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   max-width: min(calc(100vw - 32px), 520px);
+}
+
+.limit-notice {
+  padding: 8px 14px;
+  font-size: 12px;
+  color: #bfdbfe;
+  background-color: rgba(30, 58, 138, 0.8);
+  border: 1px solid #3b82f6;
+  border-radius: 6px;
+}
+
+.refresh-banner {
   padding: 8px 14px;
   font-size: 12px;
   color: #fde68a;

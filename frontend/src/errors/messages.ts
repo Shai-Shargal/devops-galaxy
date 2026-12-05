@@ -13,6 +13,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   NETWORK_ERROR: 'Network error. Please check your connection and try again.',
   AUTH_ERROR: 'Authentication failed. Please log in again.',
   CONFLICT: 'This resource already exists. Please use a different name or ID.',
+  LIMIT_REACHED: 'The maximum number of services has been reached. Remove one before adding another.',
   READ_ONLY: 'This data source is read-only, so services cannot be changed here.',
   INVALID_RESPONSE: 'The server sent a response that could not be understood.',
   TIMEOUT: 'Request took too long. Please try again.',

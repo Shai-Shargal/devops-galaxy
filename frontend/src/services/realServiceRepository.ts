@@ -20,8 +20,7 @@ export interface HttpGet {
 
 const LAYOUT = {
   initialTheta: SPIRAL_CONFIG.INITIAL_THETA,
-  thetaStep: SPIRAL_CONFIG.LIST_THETA_STEP,
-  maxTheta: SPIRAL_CONFIG.MAX_THETA
+  thetaStep: SPIRAL_CONFIG.LIST_THETA_STEP
 }
 
 export class RealServiceRepository extends ServiceRepository {

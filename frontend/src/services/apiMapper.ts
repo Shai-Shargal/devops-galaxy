@@ -20,6 +20,9 @@ import type {
   StageStatus,
   Stages
 } from '../types'
+// Explicit .ts extension: this module is run directly by Node's test runner, which cannot resolve extensionless imports
+import { thetaForSlot } from '../utils/spiralLayout.ts'
+import type { SlotLayout } from '../utils/spiralLayout.ts'
 
 // ---- What the backend sends (docs/06-api-design.md, backend/README.md) ----
 
@@ -64,13 +67,6 @@ export interface ApiService {
   pipeline?: ApiPipeline | null
   stale?: boolean
   error?: string
-}
-
-/** Where to place planets on the spiral. */
-export interface SpiralLayout {
-  initialTheta: number
-  thetaStep: number
-  maxTheta: number
 }
 
 /** The response did not have the shape this mapper expects. */
@@ -157,7 +153,7 @@ function mapPipeline(pipeline: ApiPipeline | null | undefined): Pipeline | null 
 }
 
 /** Map one API service. `index` is its position in the list (decides its place on the spiral). */
-export function mapApiService(api: ApiService, index: number, layout: SpiralLayout): Service {
+export function mapApiService(api: ApiService, index: number, layout: SlotLayout): Service {
   const where = `services[${index}]`
   if (!isRecord(api)) throw new ApiContractError(`${where} is not an object`)
   const record = api as unknown as Record<string, unknown>
@@ -178,7 +174,9 @@ export function mapApiService(api: ApiService, index: number, layout: SpiralLayo
     team,
     repository: api.repository ?? '',
     dataSource,
-    position: { theta: (layout.initialTheta + index * layout.thetaStep) % layout.maxTheta },
+    // No wrap-around: a wrapped angle would land on top of another planet. The caller
+    // caps the list at MAX_SERVICES, which the spiral has room for.
+    position: { theta: thetaForSlot(index, layout) },
     dependencies: Array.isArray(api.dependsOn) ? api.dependsOn : [],
     status: toServiceStatus(api.status),
     lastUpdate: api.lastUpdated ?? null,
@@ -188,7 +186,7 @@ export function mapApiService(api: ApiService, index: number, layout: SpiralLayo
 }
 
 /** Map a whole /api/services response body. */
-export function mapApiServices(body: unknown, layout: SpiralLayout): Service[] {
+export function mapApiServices(body: unknown, layout: SlotLayout): Service[] {
   if (!isRecord(body) || !Array.isArray(body.services)) {
     throw new ApiContractError('response is not an object with a "services" array')
   }

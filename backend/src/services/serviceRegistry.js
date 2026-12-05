@@ -8,6 +8,13 @@
 
 import { readFileSync } from 'node:fs'
 
+/**
+ * The most services the dashboard supports. The frontend's galaxy layout is
+ * verified for exactly this many, so more would pile up on each other: keep it
+ * equal to MAX_SERVICES in frontend/src/config/spiral.config.ts (a test checks).
+ */
+export const MAX_SERVICES = 50
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 // GitHub "owner/repo": letters, digits, '.', '_' and '-'
 const GITHUB_REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
@@ -35,9 +42,15 @@ function optionalString(service, field, where) {
  * Validate raw parsed JSON and return normalized service definitions.
  * `supportedSources` is the set of dataSource values that have an adapter.
  */
-export function parseServices(raw, { supportedSources }) {
+export function parseServices(raw, { supportedSources, maxServices = MAX_SERVICES }) {
   if (!raw || !Array.isArray(raw.services)) {
     throw new Error('services config must be an object with a "services" array')
+  }
+  if (raw.services.length > maxServices) {
+    throw new Error(
+      `${raw.services.length} services configured, but the maximum is ${maxServices}: ` +
+        'the dashboard layout is built for that many. Remove some from the services file(s).'
+    )
   }
 
   const services = raw.services.map((entry, index) => {

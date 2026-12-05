@@ -58,6 +58,14 @@ pipeline green, red or orange on demand). Replace them with your own:
 `id`, `name`, `team`, `dataSource` and `dataSourceId` are required. The file is
 validated at startup, so mistakes fail fast with a clear message.
 
+### How many services
+
+At most **50**. The backend refuses to start with more, and says so, because the galaxy layout is
+built and tested for exactly that many (the closest two planets stay at least 24 px apart, checked
+for every count up to 50). The number lives in two places that a test keeps equal:
+`MAX_SERVICES` in `src/services/serviceRegistry.js` and in `frontend/src/config/spiral.config.ts`.
+Raising it means re-checking the layout, since the spiral's length is derived from it.
+
 ### Private repositories
 
 If this repo is public, don't list a private repo in the committed `data/services.json`: that

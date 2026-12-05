@@ -117,6 +117,17 @@ export class ReadOnlyError extends AppError {
 }
 
 /**
+ * A fixed capacity has been reached (e.g. the maximum number of services)
+ */
+export class LimitError extends AppError {
+  constructor(resource: string, limit: number) {
+    super('LIMIT_REACHED', `Cannot add another ${resource}: the limit is ${limit}`, { resource, limit })
+    this.name = 'LimitError'
+    Object.setPrototypeOf(this, LimitError.prototype)
+  }
+}
+
+/**
  * The server answered, but not with data in the shape we expect
  */
 export class ApiResponseError extends AppError {

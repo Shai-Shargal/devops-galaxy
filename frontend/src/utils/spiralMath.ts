@@ -9,6 +9,13 @@
 
 import { SPIRAL_CONFIG } from '@config'
 import type { CalculatedPosition, ContainerCenter } from '@types'
+import { spiralRadius } from './spiralLayout'
+
+const GEOMETRY = {
+  baseRadius: SPIRAL_CONFIG.BASE_RADIUS,
+  maxRadialDistance: SPIRAL_CONFIG.MAX_RADIAL_DISTANCE,
+  maxTheta: SPIRAL_CONFIG.MAX_THETA
+}
 
 /**
  * Calculate position on spiral given theta and rotation angle
@@ -33,7 +40,7 @@ export function getSpirralPosition(
   centerY: number
 ): CalculatedPosition {
   // Linear radial growth: keeps spiral tight and centered
-  const r = SPIRAL_CONFIG.BASE_RADIUS + (theta / SPIRAL_CONFIG.MAX_THETA) * SPIRAL_CONFIG.MAX_RADIAL_DISTANCE
+  const r = spiralRadius(theta, GEOMETRY)
 
   // Combine theta position with animation rotation
   const angle = theta + rotation

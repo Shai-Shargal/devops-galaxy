@@ -90,6 +90,7 @@ devops-galaxy/
 
 **Working**
 - Galaxy visualization with planets on a rotating spiral, status colours, header counters
+- Up to 50 services, laid out so no two planets ever crowd each other (the backend refuses more; the frontend shows the first 50 and says how many are hidden)
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
 - Detail panel: pipeline stages with durations, last commit, dependencies in both directions
 - Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, and an "unknown" state
