@@ -23,6 +23,9 @@ yarn-error.log*
 .env
 .env.local
 
+# Docker secrets (see docker-compose.secrets.yml)
+secrets/
+
 # Private service entries (see backend/README.md, "Private repositories")
 backend/data/*.local.json
 

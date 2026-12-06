@@ -19,6 +19,11 @@ cd frontend && npm run typecheck && npm test && npm run build
 ```
 
 - `?api=mock` / `?api=real` in the URL overrides `VITE_DATA_SOURCE`; dev defaults to mock, production to real.
+- **Docker:** `docker compose up -d --build` (http://localhost:3000), `docker compose down`. Secrets variant:
+  `docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d --build` with `secrets/github_token`.
+  **Never run `docker compose config` without `--no-env-resolution`: it prints `env_file` contents, i.e. the token**
+  (it happened once; the token had to be rotated). Verified by hand, not in CI (no Docker CI job yet): build, health,
+  `docker stop` (0.23 s, exit 0), image scanned for the token (with a canary as positive control).
 - **CI** (`.github/workflows/ci.yml`): backend tests on Node **22 and 24**, frontend typecheck + tests + build on 24.
   The local Node may be newer, and **Node 22 has caught what a newer Node hid** (an unref'd `AbortSignal.timeout`
   timer). Before pushing, run both suites on both versions without installing anything:
@@ -59,6 +64,13 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
   them runnable that way: only `import type` plus **explicit `.ts` extensions** for runtime imports; everything else
   in the app uses extensionless imports and the aliases in `vite.config.ts` / `tsconfig.json`. Put new logic in a
   pure module like these so it can be unit-tested; there are no component tests.
+- **Runtime config, not build-time:** the server answers `/config.js` (`window.__GALAXY_CONFIG__ = {apiUrl, dataSource?}`)
+  from `PUBLIC_API_URL` and `DATA_SOURCE`; `index.html` loads it before the app, and `frontend/public/config.js` is the
+  `{}` default for dev. Resolvers live in `utils/runtimeConfig.ts` (pure, tested). API URL: runtime value (even `''`) >
+  `VITE_API_URL` > dev `http://localhost:3000` / prod same origin. Data source: `?api=` > runtime > `VITE_DATA_SOURCE` >
+  dev mock / prod real. `STATIC_DIR` (set in the image) makes Express serve the built frontend
+  (`backend/src/staticFrontend.js`): hashed `/assets` immutable, `index.html` and `/config.js` never cached, `/api/*`
+  never falls through to a file, dotfiles ignored.
 - **TypeScript 7 does not load `@types/*` implicitly:** test files need `/// <reference types="node" />`.
 
 ## Rules that are easy to break
@@ -115,6 +127,15 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
 - **`/api/health` is 200 even when `down`**; `/live` is the restart check and touches nothing else (an outage at GitHub
   must never get a healthy process restarted); `/ready` is 503 while `starting` or `down`. The frontend's
   `healthCheck()` is unused today and would read anything but `ok` as unreachable: fix that before using it.
+- **The container** (`Dockerfile`, `docker-compose.yml`): non-root `node`, read-only fs + `/tmp` tmpfs, `cap_drop: ALL`,
+  `no-new-privileges`, `init: true`, exec-form `CMD` (so `SIGTERM` reaches Node), port published on `127.0.0.1` only.
+  `HOST=0.0.0.0` is required inside a container and the warning is expected; keep it. The HEALTHCHECK hits
+  `/api/health/live`, never `/ready` (a GitHub outage must not restart a healthy container). Docker Desktop's
+  default stop timeout was **1 s** here (a bare `docker stop` SIGKILLs a stuck server before its own 5 s forced exit;
+  compose sets `stop_grace_period: 10s`; verified with `docker stop -t 10`: exit 1 at 5.25 s).
+- **`GITHUB_TOKEN_FILE` wins over `GITHUB_TOKEN`** (Docker secrets). Errors name the setting and path, never content; the
+  log says only the source. On Linux the mounted file must be readable by uid 1000 (not verified there; on Docker
+  Desktop for Mac it works with mode 600).
 - **Nothing private in responses.** The API has no authentication, so no commit author email is served (name only), and
   `HOST` defaults to `127.0.0.1`. Binding wider is a decision (`HOST=0.0.0.0`) and the server warns when you do.
 
@@ -170,6 +191,7 @@ stages by those words.
   and the detail panel show them), and it still treats `unknown` from an upstream error like "no runs".
 - A stuck pipeline (queued or running for days) still shows as plain orange; there is no "stuck" state.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
+- No Docker CI job yet (decided: after local verification; the image is only checked by hand). Not verified on Linux.
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
 - Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and
   `/api/refresh` from the design docs are not built.

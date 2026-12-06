@@ -16,6 +16,46 @@ DevOps Galaxy is a **visualization and aggregation layer** over real DevOps envi
 
 ## Quick start
 
+### One command, with Docker
+
+```bash
+docker compose up -d --build     # then open http://localhost:3000
+docker compose down              # stop it
+```
+
+That builds one image (the React app plus the Express backend, which serves both) and starts it. **It needs no GitHub token**: without one the galaxy shows this repo and the other public sample services from `backend/data/services.json`, refreshing every 5 minutes (GitHub allows 60 unauthenticated requests/hour). Add `?api=mock` to the URL for the in-browser demo with editable fake data, or start with `DATA_SOURCE=mock docker compose up -d --build` to make that the default.
+
+```bash
+docker compose ps                          # STATUS shows (healthy) once /api/health/live answers
+docker compose logs -f                     # one line per change, not per refresh
+curl http://localhost:3000/api/health      # ok | starting | degraded | down, with the reasons
+GALAXY_PORT=8080 docker compose up -d      # another host port (the container always listens on 3000)
+```
+
+**Your own services.** Edit `backend/data/services.json` (public repositories only: it is committed) or `backend/data/services.local.json` (git-ignored; set `SERVICES_FILE=data/services.json,data/services.local.json`), then `docker compose restart`. The folder is mounted read-only, so no rebuild is needed.
+
+**A GitHub token** (private repositories, 30 s refresh, a limit that is 5 000/hour instead of 60). Two ways, both keep it out of the image and out of git:
+
+1. *Env file* (simplest, and what `npm run dev` reads): put `GITHUB_TOKEN=…` in `backend/.env`. Compose loads it if the file exists. Anyone who can run `docker inspect` on the host can read an environment variable.
+2. *Docker secret* (the token never appears in the environment or `docker inspect`):
+
+   ```bash
+   mkdir -p secrets && printf '%s' 'github_pat_…' > secrets/github_token && chmod 600 secrets/github_token
+   docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d --build
+   ```
+
+   The backend reads the file named by `GITHUB_TOKEN_FILE` (which wins over `GITHUB_TOKEN`). The log says which one it used, never the value. On Linux the file must be readable by uid 1000, the user the container runs as.
+
+> **Never run `docker compose config` to "check" your setup: it prints the resolved contents of `env_file`, token included.** Use `docker compose config --no-env-resolution` (or `-q` to only validate).
+
+**What to know about the container**
+- **Why the log warns about `HOST=0.0.0.0`.** Inside a container the server must listen on all interfaces, or the published port could not reach it. The warning is expected there. What matters is where the port is *published*: `docker-compose.yml` publishes it on `127.0.0.1` only, because the API has **no authentication** and serves CI status and commit messages (including those of private repositories). To share the dashboard, put a reverse proxy with authentication in front of it rather than changing `127.0.0.1` to `0.0.0.0`.
+- **The healthcheck uses `/api/health/live`**, not `/ready`: it answers whenever the process does, so an outage at GitHub can never make Docker restart a healthy container. Whether the data is current is what `/api/health` is for.
+- **Hardened by default:** runs as the non-root `node` user, read-only filesystem (only `/tmp` is writable), all Linux capabilities dropped, `no-new-privileges`, and PID 1 is `init` so `SIGTERM` reaches Node (a clean stop takes well under a second).
+- **Stop time.** The server exits by itself 5 s after `SIGTERM` if a client will not let go, so compose allows 10 s. A bare `docker stop` or `docker run` uses *Docker's* default, which can be as short as 1 s (it was on the Docker Desktop this was verified on): add `-t 10` there.
+- **The browser finds the API at runtime**, not at build time: the server answers `/config.js` from `PUBLIC_API_URL` (default: the same origin) and `DATA_SOURCE`, so one image runs anywhere. You only need `PUBLIC_API_URL` if the API lives on a different origin from the page.
+- The animated star background is GalaxyJS loaded from `edwson.com` (not bundled), so the page needs internet for it.
+
 ### Demo mode (no backend needed)
 
 ```bash
@@ -67,6 +107,7 @@ The browser never talks to GitHub. The backend refreshes status on its own sched
 ```
 devops-galaxy/
 ├── .github/workflows/ci.yml        CI: backend tests, frontend typecheck/tests/build
+├── Dockerfile, docker-compose*.yml one image (frontend + backend), compose files (+ the secrets variant)
 ├── backend/                        Node + Express API (plain JavaScript, ES modules)
 │   ├── data/services.json          which services to track
 │   ├── src/
@@ -104,6 +145,7 @@ devops-galaxy/
 - Operator health: `ok` / `degraded` / `down` with reasons, separate live and ready endpoints, one log line per change
 - The browser polls at the backend's `refreshIntervalMs` (bounded to 5 s – 5 min; 30 s until the backend has said)
 - Conditional requests to GitHub (`ETag`): with a token, a refresh where nothing changed costs nothing against the rate limit
+- One-command Docker setup (`docker compose up -d --build`) with runtime configuration, a healthcheck, secrets support and a hardened container
 - Demo mode with editable mock data
 - Click empty space to clear the selection
 

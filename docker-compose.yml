@@ -1,0 +1,55 @@
+# DevOps Galaxy in one command:
+#
+#   docker compose up -d --build        # then open http://localhost:3000
+#   docker compose down
+#
+# Optional configuration: backend/.env (the same file `npm run dev` reads). Without it the dashboard still
+# works, on public repositories, unauthenticated (GitHub allows 60 requests/hour, so it refreshes every 5 min).
+# See README.md for the token, your own services, and the Docker-secrets variant (docker-compose.secrets.yml).
+
+name: devops-galaxy
+
+services:
+  galaxy:
+    build: .
+    image: devops-galaxy:local
+    init: true
+    restart: unless-stopped
+
+    # The API has no authentication, so it is published on THIS machine only. Opening it to a network is a
+    # decision to take with a reverse proxy in front: change 127.0.0.1 deliberately, never by accident.
+    ports:
+      - "127.0.0.1:${GALAXY_PORT:-3000}:3000"
+
+    # Optional. The token lives here, never in the image or in this file. (`docker inspect` can show it to
+    # anyone who can use Docker: the secrets variant keeps it out of the environment.)
+    env_file:
+      - path: backend/.env
+        required: false
+
+    # HOST, PORT and STATIC_DIR are pinned, so a stray value in backend/.env cannot break the container
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3000
+      - STATIC_DIR=/app/frontend/dist
+      # Pass-through: used only if you set them in your shell (otherwise backend/.env decides)
+      #   DATA_SOURCE=mock   open the in-browser demo by default (no GitHub involved)
+      #   PUBLIC_API_URL     where the browser finds the API, when it is not this same origin
+      - DATA_SOURCE
+      - PUBLIC_API_URL
+
+    # Edit services.json / services.local.json on the host, then `docker compose restart`: no rebuild
+    volumes:
+      - ./backend/data:/app/backend/data:ro
+
+    # Nothing here needs more than reading its own files and one listening port
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    # The server forces an exit after 5 s if a connection will not close; give it a little longer than that
+    stop_grace_period: 10s

@@ -25,9 +25,12 @@ const scheduler = createScheduler({
 })
 const app = createApp({ config, registry, aggregator })
 
-if (!config.githubToken) {
+if (config.githubToken) {
+  // Where it came from, never what it is
+  console.log(`[server] GitHub token loaded from ${config.tokenSource === 'file' ? 'GITHUB_TOKEN_FILE' : 'GITHUB_TOKEN'}`)
+} else {
   console.warn(
-    '[server] GITHUB_TOKEN is not set: GitHub allows only 60 requests/hour unauthenticated. ' +
+    '[server] No GitHub token (GITHUB_TOKEN or GITHUB_TOKEN_FILE): GitHub allows only 60 requests/hour unauthenticated. ' +
       `Refreshing every ${config.refreshIntervalMs / 1000}s; set a token for faster updates and private repos.`
   )
 }
@@ -42,9 +45,11 @@ const server = app.listen(config.port, config.host, () => {
     console.warn(
       `[server] HOST=${config.host}: the API is reachable from other machines and has NO authentication. ` +
         'It serves CI status and commit messages (including those of private repositories); ' +
-        'put it behind a reverse proxy or network rule you control.'
+        'put it behind a reverse proxy or network rule you control. ' +
+        'Inside a container this is expected: publish the port on 127.0.0.1 only (see the README).'
     )
   }
+  if (config.staticDir) console.log(`[server] serving the frontend from ${config.staticDir}`)
   scheduler.start()
 })
 

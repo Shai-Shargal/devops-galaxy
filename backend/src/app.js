@@ -7,10 +7,16 @@ import express from 'express'
 import cors from 'cors'
 import { HttpError } from './errors.js'
 import { createServicesRouter } from './routes/services.js'
+import { createStaticFrontend } from './staticFrontend.js'
 
 export function createApp({ config, registry, aggregator, logger = console }) {
   const app = express()
   app.disable('x-powered-by')
+  // Cheap hardening for every response (page, assets, config and API alike)
+  app.use((req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' })
+    next()
+  })
   app.use(cors({ origin: config.corsOrigins, methods: ['GET'] }))
 
   // Three questions, three endpoints:
@@ -45,6 +51,16 @@ export function createApp({ config, registry, aggregator, logger = console }) {
     '/api/services',
     createServicesRouter({ registry, aggregator, refreshIntervalMs: config.refreshIntervalMs })
   )
+
+  if (config.staticDir) {
+    const frontend = createStaticFrontend({
+      dir: config.staticDir,
+      publicApiUrl: config.publicApiUrl,
+      dataSource: config.dataSource
+    })
+    // /api is the API's: an unknown API path must be a JSON 404, never a file that happens to match
+    app.use((req, res, next) => (req.path.startsWith('/api/') ? next() : frontend(req, res, next)))
+  }
 
   app.use((req, res, next) => {
     next(new HttpError(404, 'Not found', { path: req.path }))

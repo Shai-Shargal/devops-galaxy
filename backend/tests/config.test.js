@@ -81,6 +81,97 @@ describe('loadConfig', () => {
   })
 })
 
+describe('serving the frontend and the runtime config', () => {
+  test('by default there is no static directory: the backend is an API only, as in development', () => {
+    assert.equal(loadConfig({}).staticDir, null)
+  })
+
+  test('STATIC_DIR turns serving on; blank means off', () => {
+    assert.equal(loadConfig({ STATIC_DIR: ' /app/frontend/dist ' }).staticDir, '/app/frontend/dist')
+    for (const STATIC_DIR of ['', '   ']) assert.equal(loadConfig({ STATIC_DIR }).staticDir, null)
+  })
+
+  test('PUBLIC_API_URL defaults to "" (the page\'s own origin) and accepts a URL or a path prefix', () => {
+    assert.equal(loadConfig({}).publicApiUrl, '')
+    assert.equal(loadConfig({ PUBLIC_API_URL: 'https://api.example.com/' }).publicApiUrl, 'https://api.example.com')
+    assert.equal(loadConfig({ PUBLIC_API_URL: '/galaxy/' }).publicApiUrl, '/galaxy')
+    assert.equal(loadConfig({ PUBLIC_API_URL: '  ' }).publicApiUrl, '')
+  })
+
+  test('PUBLIC_API_URL rejects anything that would become a broken or hostile base URL, at startup', () => {
+    for (const PUBLIC_API_URL of ['localhost:3000', '//evil.test', 'javascript:alert(1)', 'ftp://x.test', 'http://a b.test', '"; alert(1); "']) {
+      assert.throws(() => loadConfig({ PUBLIC_API_URL }), /PUBLIC_API_URL/, PUBLIC_API_URL)
+    }
+  })
+
+  test('DATA_SOURCE is unset, real or mock (mock lets the container run as a demo without a token)', () => {
+    assert.equal(loadConfig({}).dataSource, null)
+    assert.equal(loadConfig({ DATA_SOURCE: '' }).dataSource, null)
+    assert.equal(loadConfig({ DATA_SOURCE: 'mock' }).dataSource, 'mock')
+    assert.equal(loadConfig({ DATA_SOURCE: ' real ' }).dataSource, 'real')
+    assert.throws(() => loadConfig({ DATA_SOURCE: 'demo' }), /DATA_SOURCE/)
+  })
+})
+
+describe('GITHUB_TOKEN_FILE (Docker secrets keep the token out of the environment)', () => {
+  const files = (map) => (file) => {
+    if (!(file in map)) throw Object.assign(new Error(`ENOENT: no such file or directory, open '${file}'`), { code: 'ENOENT' })
+    return map[file]
+  }
+  const SECRET = 'ghp_SECRET_FROM_A_FILE_0123456789'
+
+  test('the token is read from the file, without the trailing newline editors add', () => {
+    const c = loadConfig({ GITHUB_TOKEN_FILE: '/run/secrets/github_token' }, { readFile: files({ '/run/secrets/github_token': `${SECRET}\n` }) })
+    assert.equal(c.githubToken, SECRET)
+    assert.equal(c.tokenSource, 'file')
+  })
+
+  test('the file wins over GITHUB_TOKEN when both are set (the usual _FILE convention)', () => {
+    const c = loadConfig({ GITHUB_TOKEN: 'from-env', GITHUB_TOKEN_FILE: '/s' }, { readFile: files({ '/s': SECRET }) })
+    assert.equal(c.githubToken, SECRET)
+    assert.equal(c.tokenSource, 'file')
+  })
+
+  test('GITHUB_TOKEN alone still works, and says where it came from; no token says null', () => {
+    assert.equal(loadConfig({ GITHUB_TOKEN: 'tok' }).tokenSource, 'env')
+    assert.equal(loadConfig({}).tokenSource, null)
+  })
+
+  test('a blank GITHUB_TOKEN_FILE is the same as unset (and the file is never read)', () => {
+    const c = loadConfig({ GITHUB_TOKEN: 'tok', GITHUB_TOKEN_FILE: '  ' }, { readFile: () => assert.fail('must not read') })
+    assert.equal(c.githubToken, 'tok')
+    assert.equal(c.tokenSource, 'env')
+  })
+
+  test('the default refresh interval follows the token that came from the file (30 s, not 5 minutes)', () => {
+    assert.equal(loadConfig({ GITHUB_TOKEN_FILE: '/s' }, { readFile: files({ '/s': SECRET }) }).refreshIntervalMs, 30_000)
+  })
+
+  test('a missing or unreadable file stops the start, naming the setting and path', () => {
+    assert.throws(() => loadConfig({ GITHUB_TOKEN_FILE: '/nope' }, { readFile: files({}) }), (err) => {
+      assert.match(err.message, /GITHUB_TOKEN_FILE/)
+      assert.match(err.message, /\/nope/)
+      return true
+    })
+  })
+
+  test('an empty file stops the start rather than silently running without a token', () => {
+    for (const content of ['', '  \n']) {
+      assert.throws(() => loadConfig({ GITHUB_TOKEN_FILE: '/s' }, { readFile: files({ '/s': content }) }), /GITHUB_TOKEN_FILE.*empty/i)
+    }
+  })
+
+  test('a file that holds more than one word is rejected, and the error never contains its content', () => {
+    const content = `${SECRET} and some notes`
+    assert.throws(() => loadConfig({ GITHUB_TOKEN_FILE: '/s' }, { readFile: files({ '/s': content }) }), (err) => {
+      assert.match(err.message, /GITHUB_TOKEN_FILE/)
+      assert.ok(!err.message.includes(SECRET), 'the secret must not leak into an error')
+      assert.ok(!err.message.includes('notes'))
+      return true
+    })
+  })
+})
+
 describe('isLoopbackHost', () => {
   test('recognises the addresses that only this machine can reach', () => {
     for (const host of ['127.0.0.1', '127.1.2.3', '::1', 'localhost', 'LOCALHOST']) assert.equal(isLoopbackHost(host), true, host)

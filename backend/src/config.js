@@ -3,6 +3,7 @@
  * Pure function of `env` so tests can pass their own.
  */
 
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const DEFAULT_SERVICES_FILE = fileURLToPath(new URL('../data/services.json', import.meta.url))
@@ -37,8 +38,54 @@ export function isLoopbackHost(host) {
   return h === 'localhost' || h === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
 }
 
-export function loadConfig(env = process.env) {
-  const githubToken = env.GITHUB_TOKEN?.trim() || null
+/**
+ * A usable PUBLIC_API_URL: "" (the page's own origin), a path prefix ("/galaxy") or an http(s) URL,
+ * without trailing slashes. Anything else stops the start: it is handed to every browser, so a typo
+ * must not turn into a broken page. (Same rules as cleanApiUrl in the frontend's runtimeConfig.ts.)
+ */
+function parsePublicApiUrl(raw) {
+  const text = (raw ?? '').trim()
+  if (/^\/*$/.test(text)) return ''
+  const valid =
+    (text.startsWith('/') && !text.startsWith('//') && !/\s/.test(text)) || /^https?:\/\/\S+$/i.test(text)
+  if (!valid) {
+    throw new Error(`PUBLIC_API_URL must be empty, a path like "/galaxy", or an http(s) URL (got "${raw}")`)
+  }
+  return text.replace(/\/+$/, '')
+}
+
+function parseDataSource(raw) {
+  const value = (raw ?? '').trim()
+  if (value === '') return null
+  if (value !== 'mock' && value !== 'real') throw new Error(`DATA_SOURCE must be "mock" or "real" (got "${raw}")`)
+  return value
+}
+
+/**
+ * The GitHub token, and where it came from. GITHUB_TOKEN_FILE (a Docker/Kubernetes secret mounted as a
+ * file) wins over GITHUB_TOKEN, so a deployment can keep the token out of the environment, where
+ * `docker inspect` would show it. Errors name the setting and the path, never the content.
+ */
+function loadGithubToken(env, readFile) {
+  const file = env.GITHUB_TOKEN_FILE?.trim()
+  if (file) {
+    let content
+    try {
+      content = readFile(file)
+    } catch (err) {
+      throw new Error(`GITHUB_TOKEN_FILE "${file}" could not be read: ${err.code ?? 'unknown error'}`, { cause: err })
+    }
+    const token = String(content).trim()
+    if (token === '') throw new Error(`GITHUB_TOKEN_FILE "${file}" is empty`)
+    if (/\s/.test(token)) throw new Error(`GITHUB_TOKEN_FILE "${file}" must contain just the token, on one line`)
+    return { githubToken: token, tokenSource: 'file' }
+  }
+  const token = env.GITHUB_TOKEN?.trim() || null
+  return { githubToken: token, tokenSource: token ? 'env' : null }
+}
+
+export function loadConfig(env = process.env, { readFile = (file) => readFileSync(file, 'utf8') } = {}) {
+  const { githubToken, tokenSource } = loadGithubToken(env, readFile)
 
   const refreshIntervalMs =
     env.REFRESH_INTERVAL === undefined || env.REFRESH_INTERVAL === ''
@@ -57,6 +104,12 @@ export function loadConfig(env = process.env) {
     // a decision (HOST=0.0.0.0, e.g. inside a container), never an accident of a bare listen(port).
     host: env.HOST?.trim() || DEFAULT_HOST,
     githubToken,
+    tokenSource,
+    // Serve the built frontend from this directory (the Docker image sets it); unset = API only
+    staticDir: env.STATIC_DIR?.trim() || null,
+    // What the browser is told about the backend (GET /config.js): see frontend utils/runtimeConfig.ts
+    publicApiUrl: parsePublicApiUrl(env.PUBLIC_API_URL),
+    dataSource: parseDataSource(env.DATA_SOURCE),
     githubApiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
     refreshIntervalMs,
     // One or more services files (comma-separated), merged in order

@@ -12,7 +12,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { makeRun, makeJob } from './helpers.js'
 
@@ -22,6 +22,8 @@ const TOKEN = 'ghp_FAKE_TOKEN_FOR_PROCESS_TEST_0123456789'
 let fake
 let tmp
 let servicesFile
+let dist
+let tokenFile
 const children = new Set()
 
 before(async () => {
@@ -30,9 +32,16 @@ before(async () => {
   writeFileSync(servicesFile, JSON.stringify({
     services: [{ id: 'api', name: 'API', team: 'T', dataSource: 'github', dataSourceId: 'acme/api', workflow: 'ci.yml' }]
   }))
-  const state = { tokenValid: true, requests: 0 }
+  dist = path.join(tmp, 'dist')
+  mkdirSync(path.join(dist, 'assets'), { recursive: true })
+  writeFileSync(path.join(dist, 'index.html'), '<!doctype html><title>Galaxy</title><div id="root"></div>')
+  writeFileSync(path.join(dist, 'assets', 'app-1a2b3c.js'), 'console.log(1)')
+  tokenFile = path.join(tmp, 'github_token')
+  writeFileSync(tokenFile, `${TOKEN}\n`, { mode: 0o600 })
+  const state = { tokenValid: true, requests: 0, lastAuth: null }
   state.server = http.createServer((req, res) => {
     state.requests += 1
+    if (req.headers.authorization) state.lastAuth = req.headers.authorization
     const send = (status, body) => {
       res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(body))
@@ -75,12 +84,15 @@ const until = async (check, what, timeoutMs = 10_000) => {
   }
 }
 
+/** An env object where `undefined` means "not set" (spawn would turn it into the string "undefined"). */
+const withoutUnset = (env) => Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined))
+
 /** Start the backend like `npm start` does (without loading a .env file). */
 async function startBackend(env = {}) {
   const port = await freePort()
   const child = spawn(process.execPath, ['src/server.js'], {
     cwd: BACKEND,
-    env: {
+    env: withoutUnset({
       PATH: process.env.PATH,
       PORT: String(port),
       SERVICES_FILE: servicesFile,
@@ -88,7 +100,7 @@ async function startBackend(env = {}) {
       GITHUB_TOKEN: TOKEN,
       REFRESH_INTERVAL: '1000',
       ...env
-    }
+    })
   })
   children.add(child)
   let output = ''
@@ -107,6 +119,21 @@ async function startBackend(env = {}) {
       return exited
     }
   }
+}
+
+/** Start the backend expecting it to refuse: resolves with its exit code and everything it printed. */
+function startExpectingFailure(env) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ['src/server.js'], {
+      cwd: BACKEND,
+      env: withoutUnset({ PATH: process.env.PATH, PORT: '0', SERVICES_FILE: servicesFile, GITHUB_API_URL: fake.url, ...env })
+    })
+    children.add(child)
+    let output = ''
+    child.stdout.on('data', (d) => (output += d))
+    child.stderr.on('data', (d) => (output += d))
+    child.once('exit', (code) => resolve({ code, output }))
+  })
 }
 
 describe('which interface it listens on', () => {
@@ -132,8 +159,8 @@ describe('which interface it listens on', () => {
   test('HOST=0.0.0.0 opens it up, and the output warns that the API has no authentication', async () => {
     const backend = await startBackend({ HOST: '0.0.0.0' })
     try {
+      await until(() => /NO authentication/.test(backend.output()), 'the exposure warning')
       assert.match(backend.output(), /HOST=0\.0\.0\.0/)
-      assert.match(backend.output(), /NO authentication/)
       assert.equal((await backend.health()).services, 1)
     } finally {
       await backend.stop()
@@ -196,5 +223,80 @@ describe('wiring that no behaviour of the running process can show', () => {
   test('server.js tells the aggregator how often data is meant to be refreshed', () => {
     const source = readFileSync(path.join(BACKEND, 'src/server.js'), 'utf8')
     assert.match(source, /createPipelineAggregator\(\{[^}]*\brefreshIntervalMs:\s*config\.refreshIntervalMs\b[^}]*\}\)/)
+  })
+})
+
+describe('serving the frontend', () => {
+  test('STATIC_DIR serves the page and the runtime config from the same process as the API', async () => {
+    const backend = await startBackend({ STATIC_DIR: dist, DATA_SOURCE: 'mock', PUBLIC_API_URL: '' })
+    try {
+      await until(() => /serving the frontend from/.test(backend.output()), 'the "serving the frontend" line')
+      const page = await fetch(`http://127.0.0.1:${backend.port}/`)
+      assert.equal(page.status, 200)
+      assert.match(await page.text(), /id="root"/)
+      const config = await (await fetch(`http://127.0.0.1:${backend.port}/config.js`)).text()
+      assert.match(config, /"dataSource":"mock"/)
+      assert.equal((await fetch(`http://127.0.0.1:${backend.port}/api/health/live`)).status, 200)
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('without STATIC_DIR it is an API only, as in development', async () => {
+    const backend = await startBackend()
+    try {
+      assert.ok(!/serving the frontend/.test(backend.output()))
+      assert.equal((await fetch(`http://127.0.0.1:${backend.port}/`)).status, 404)
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('a STATIC_DIR with no index.html stops the start, with a message that says what to do', async () => {
+    const { code, output } = await startExpectingFailure({ STATIC_DIR: tmp })
+    assert.notEqual(code, 0)
+    assert.match(output, /STATIC_DIR/)
+    assert.match(output, /index\.html/)
+  })
+})
+
+describe('the token from a file (Docker secrets)', () => {
+  test('GITHUB_TOKEN_FILE is read and used, the output says where it came from, and never the token itself', async () => {
+    fake.tokenValid = true
+    fake.lastAuth = null
+    const backend = await startBackend({ GITHUB_TOKEN: undefined, GITHUB_TOKEN_FILE: tokenFile })
+    try {
+      await until(() => fake.lastAuth, 'the first request to GitHub')
+      assert.equal(fake.lastAuth, `Bearer ${TOKEN}`, 'the token from the file is what GitHub received')
+      assert.match(backend.output(), /GitHub token loaded from GITHUB_TOKEN_FILE/)
+      assert.equal((await backend.health()).githubAuthenticated, true)
+      assert.ok(!backend.output().includes(TOKEN), 'the token never appears in the output')
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('with GITHUB_TOKEN the output says that instead; with neither, it warns about the 60 requests/hour', async () => {
+    const withEnv = await startBackend()
+    try {
+      assert.match(withEnv.output(), /GitHub token loaded from GITHUB_TOKEN\b(?!_FILE)/)
+      assert.ok(!withEnv.output().includes(TOKEN))
+    } finally {
+      await withEnv.stop()
+    }
+    const without = await startBackend({ GITHUB_TOKEN: undefined })
+    try {
+      assert.match(without.output(), /60 requests\/hour/)
+      assert.equal((await without.health()).githubAuthenticated, false)
+    } finally {
+      await without.stop()
+    }
+  })
+
+  test('a token file that cannot be read stops the start, naming the setting, and prints no secret', async () => {
+    const { code, output } = await startExpectingFailure({ GITHUB_TOKEN: TOKEN, GITHUB_TOKEN_FILE: path.join(tmp, 'missing') })
+    assert.notEqual(code, 0)
+    assert.match(output, /GITHUB_TOKEN_FILE/)
+    assert.ok(!output.includes(TOKEN), 'not even the (unused) environment token is echoed')
   })
 })

@@ -1,0 +1,30 @@
+# Keep secrets, local state and bulk out of the build context. Anything not copied by the Dockerfile
+# never reaches the image, but a file that is not even in the context cannot be copied by mistake.
+
+# Secrets and private configuration
+**/.env
+**/.env.*
+secrets
+backend/data/*.local.json
+
+# Version control, CI, tooling
+.git
+.github
+.gitignore
+.vite
+.playwright-mcp
+.claude
+
+# Dependencies and build output are rebuilt inside the image
+**/node_modules
+**/dist
+
+# Not needed to run
+backend/tests
+docs
+frontend/docs
+**/*.md
+Trace-*.json.gz
+Dockerfile
+.dockerignore
+docker-compose*.yml

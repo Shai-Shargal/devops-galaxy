@@ -31,10 +31,14 @@ curl localhost:3000/api/services/vite/pipeline
 | `PORT` | `3000` | |
 | `HOST` | `127.0.0.1` | The interface to listen on. The default means only this machine can connect, because **the API has no authentication** and serves CI status and commit messages (including those of private repositories). Set `0.0.0.0` to accept other machines (for example inside a container), and then put it behind a reverse proxy or network rule you control; the server prints a warning when you do. |
 | `GITHUB_TOKEN` | _unset_ | Optional for public repos, required for private ones. Read-only access is enough. |
+| `GITHUB_TOKEN_FILE` | _unset_ | A file holding just the token (a Docker secret: `/run/secrets/github_token`). Wins over `GITHUB_TOKEN`, keeps the token out of the process environment (where `docker inspect` shows it), and stops the start if the file is missing, empty or holds more than the token. The log says which source was used, never the token. |
 | `REFRESH_INTERVAL` | `30000` with a token, `300000` without | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API. |
 | `SERVICES_FILE` | `data/services.json` | The service registry file, or several separated by commas (merged in order; see "Private repositories"). |
 | `GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise. |
+| `STATIC_DIR` | _unset_ | Serve the built frontend (`frontend/dist`) from this directory, on the same port as the API: one process, one origin, no CORS. Unset (the default) means API only, which is what `npm run dev` wants. The Docker image sets it. The start fails if the directory has no `index.html`. |
+| `PUBLIC_API_URL` | _empty_ | Where the **browser** finds the API, told to the page at load time (`GET /config.js`), so one built image runs anywhere with no rebuild. Empty means the page's own origin. A path (`/galaxy`, behind a reverse proxy prefix) or an `http(s)` URL; anything else stops the start. |
+| `DATA_SOURCE` | _unset_ | `real` or `mock`: what the page opens with. `mock` is the in-browser demo (no GitHub). `?api=mock` or `?api=real` in the URL always wins. |
 
 ## Tracking a service
 
