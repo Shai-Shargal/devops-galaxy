@@ -1,0 +1,132 @@
+# DevOps Galaxy: working notes
+
+A dashboard that shows CI/CD health as planets in a rotating spiral galaxy: **React + Vite + TypeScript**
+frontend, **Node + Express (plain JS, ES modules)** backend that reads GitHub Actions. No database: the
+backend keeps status in memory. `README.md` and `backend/README.md` describe the product; **`docs/` are the
+original design intent and have drifted** (e.g. canvas/SVG vs GalaxyJS + DOM), so trust the code and the READMEs.
+
+## Commands
+
+```bash
+# backend (http://localhost:3000)
+cd backend && npm run dev          # restarts on change; loads backend/.env
+cd backend && npm test
+
+# frontend (http://localhost:5173)
+cd frontend && npm run dev                              # mock data
+cd frontend && VITE_DATA_SOURCE=real npm run dev        # real backend (or open ?api=real)
+cd frontend && npm run typecheck && npm test && npm run build
+```
+
+- `?api=mock` / `?api=real` in the URL overrides `VITE_DATA_SOURCE`; dev defaults to mock, production to real.
+- **CI** (`.github/workflows/ci.yml`): backend tests on Node **22 and 24**, frontend typecheck + tests + build on 24.
+  The local Node may be newer, and **Node 22 has caught what a newer Node hid** (an unref'd `AbortSignal.timeout`
+  timer). Before pushing, run both suites on both versions without installing anything:
+  `npx -y node@22 -e "console.log(process.execPath)"` prints a binary; run `<that> --test` in `backend/` and
+  `<that> --test "src/**/*.test.ts"` in `frontend/`.
+- After every push, watch CI: `gh run list --workflow ci.yml --limit 1`, then `gh run view <id> --json jobs`.
+
+## How we work (the user's preferences, learned the hard way)
+
+- **Ask before committing or pushing.** The user says "commit and push it" when ready; one commit per feature,
+  conventional style (`feat:`, `fix:`, `ci:`, `test:`), a body explaining *why* with the measured numbers, and
+  the `Co-Authored-By` trailer the harness asks for.
+- **Tests first, then the code, then watch the new tests fail for the right reason.** Then **mutation-test** the
+  guards: break each protected behaviour on purpose and confirm the suite fails. Twice a "guard" test passed
+  while testing nothing (frozen fixtures that the adapter never touched; a one-element array that `reverse()` cannot
+  mutate). A test that cannot fail is not a test.
+- **Measure before and after**, and verify in a real browser, not just with unit tests. Several real bugs were
+  found only that way (labels clipped by CSS containment; a panel covering the header; focus lost on Edit).
+- **Report faithfully:** say what was not verified, and correct yourself when a first reading was wrong.
+- Never print the GitHub token. See "Secrets".
+
+## Architecture in one screen
+
+```
+Browser ── GET /api/services?include=pipeline ──▶ Express ── conditional GETs (ETag) ──▶ GitHub Actions API
+ polls every 30s (live mode)                      in-memory status, refreshed in the background
+```
+
+- **Backend** (`backend/src`): `server.js` wires everything; `services/serviceRegistry.js` validates the service
+  list; `services/pipelineAggregator.js` owns status (stale-on-failure, rate-limit pause); `adapters/githubAdapter.js`
+  does HTTP; `adapters/githubMapping.js` is pure (status rules, stage grouping). A request **never** triggers a
+  GitHub call; it reads the cache.
+- **Frontend** (`frontend/src`): UI -> `hooks/useServices` -> `services/serviceRepository` (mock or real, chosen in
+  `services/index.ts`) -> `services/apiMapper` (validates the API response). Components never fetch directly.
+- **Pure, import-free modules are tested directly by Node** (no Vitest, no jsdom): `utils/spiralLayout.ts`,
+  `freshness.ts`, `keyboard.ts`, `edgeGeometry.ts`, `dependencyEdges.ts`, and `services/apiMapper.ts`. To keep
+  them runnable that way: only `import type` plus **explicit `.ts` extensions** for runtime imports; everything else
+  in the app uses extensionless imports and the aliases in `vite.config.ts` / `tsconfig.json`. Put new logic in a
+  pure module like these so it can be unit-tested; there are no component tests.
+- **TypeScript 7 does not load `@types/*` implicitly:** test files need `/// <reference types="node" />`.
+
+## Rules that are easy to break
+
+- **The animation loop writes the DOM directly** (`hooks/useAnimation.ts`: planet `transform`, dependency-line
+  endpoints). Do not move per-frame work into React state; that is what caused the old "shaking" bug.
+- **Planet positions are slots, not wrapped angles.** `SPIRAL_CONFIG.MAX_THETA` is *derived* from
+  `INITIAL_THETA + LIST_THETA_STEP * MAX_SERVICES`. Never reintroduce `% MAX_THETA` (service 46 landed on 1).
+  The layout test asserts no two planets are closer than 24px for every count up to the cap.
+- **`MAX_SERVICES` (50) exists twice** (`backend/src/services/serviceRegistry.js` and
+  `frontend/src/config/spiral.config.ts`); a backend test fails if they differ. Raising it means re-verifying the layout.
+- **`.service-planet` uses `contain: layout`, not `paint`:** paint containment clips the name label.
+- **`.main { position: relative }` is load-bearing:** the planet layer and the detail panel are absolutely
+  positioned inside it. Without it they fill the whole page, planets sit off-centre and cover the header.
+- The planet layer is `pointer-events: none`, so click-away deselect uses a document listener with
+  `event.composedPath()` (React removes buttons mid-click, which makes `event.target.closest()` unreliable).
+- **Never trust a number you compute from the browser clock.** Data age is measured on the *server's* clock
+  (`timestamp - lastUpdated`); see `utils/freshness.ts`.
+- GitHub **ETags depend on request headers**; the adapter builds identical headers every time. A 304 costs nothing
+  against the rate limit **only with a token**; unauthenticated it still counts.
+
+## Secrets and config
+
+- `backend/.env` (git-ignored, mode 600) holds `GITHUB_TOKEN` (fine-grained, **Actions: read-only**) and
+  `SERVICES_FILE`. **Never print, echo or log it and never prefix it `VITE_`** (that ships it to the browser).
+  To check it, read the *length* or *names* only. Other variables: see `backend/.env.example`, `frontend/.env.example`.
+- `backend/data/services.json` is **committed and the repo is public**, so list only public repos there. Private
+  ones go in `backend/data/services.local.json` (git-ignored); load both with
+  `SERVICES_FILE=data/services.json,data/services.local.json` in `backend/.env`.
+
+## The sample repos (so the dashboard has real pipelines to show)
+
+| Repo | Local clone | What it is |
+|---|---|---|
+| `Shai-Shargal/galaxy-demo` (public) | `~/galaxy-demo` | `payment-service`, `api-service`, `frontend-service`, each with Build / Test / Deploy (simulated) |
+| `Shai-Shargal/galaxy-demo-private` (private) | `~/galaxy-demo-private` | `reports-service`; exercises the token's private-repo path |
+
+Every workflow takes a `scenario` input, so you can turn a planet green, red or orange on demand:
+`gh workflow run payment-service.yml -f scenario=fail` (or `slow` for ~90s orange, `pass` to restore). **Always
+restore to `pass` afterwards.** Job names ("Build ...", "Test ...", "Deploy ...") matter: the backend groups jobs into
+stages by those words.
+
+## Verifying in the browser pane (Claude_Browser tools)
+
+- **The pane does not run animation frames, CSS transitions or `requestAnimationFrame` until something forces a
+  repaint** (a screenshot does). A reading taken straight after JS-driven changes can be stale or nonsense
+  (planets all at the origin, opacity stuck at 0, lines still hidden). **Take a screenshot, then measure.** If a
+  result looks impossible, suspect this first.
+- Screenshot coordinates are in an 800x600 frame; scale by `800 / innerWidth` for page pixels. `zoom` does not magnify.
+- To drive scenarios without a real outage: patch `window.fetch` for `/api/services`, then
+  `document.dispatchEvent(new Event('visibilitychange'))` forces an immediate poll.
+- `resize_window` emulates phones; **reset it with `preset: "desktop"` when done.** Stop dev servers when done.
+- The tab's console keeps old `ERR_CONNECTION_REFUSED` lines from earlier restarts; check whether the *count* moves.
+
+## Shell gotchas (zsh)
+
+- Never use `path` as a variable name in a loop (it is tied to `$PATH` and breaks every command).
+- Quote any argument containing `?` or `*` (an unquoted `--include=*.js` silently matched nothing and gave a false "none found").
+- `${PIPESTATUS[0]}` does not survive this harness; capture `$?` directly.
+- `.env` has no trailing newline: append with a leading `\n`.
+
+## Known gaps / next steps
+
+- Frontend poll interval is hard-coded to 30s; it could derive from the API's `refreshIntervalMs`.
+- Planets stay green when data is overdue (only the header indicator turns amber); dimming them would help.
+- Accessibility: the Add Service dialog has no Escape or focus trap; reduced-motion is respected by the pulse only
+  (not the rotation or GalaxyJS); each planet is its own Tab stop (arrow-key movement would help at 50 services).
+- On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
+- GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
+- Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and
+  `/api/refresh` from the design docs are not built.
+- The 3MB `Trace-*.json.gz` is still in git history (untracked and ignored now).
