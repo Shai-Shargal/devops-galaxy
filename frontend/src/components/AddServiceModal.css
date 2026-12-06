@@ -213,6 +213,11 @@
 }
 
 /* Scrollbar styling */
+.modal-content:focus {
+  /* The box takes focus only when nothing inside can; its fields and buttons show their own focus */
+  outline: none;
+}
+
 .modal-content::-webkit-scrollbar {
   width: 6px;
 }

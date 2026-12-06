@@ -96,6 +96,7 @@ devops-galaxy/
 - A freshness indicator under the title ("Updated 12s ago") showing how old the data is, not just when the browser last asked. It is measured on the server's clock, so a wrong browser clock cannot skew it; it follows the oldest service, so one failing refresh shows up; and it turns amber with "overdue" once more than two refresh intervals have passed
 - Works from the keyboard: Tab to a planet, Enter or Space opens its panel (focus moves into it), Escape closes it and puts focus back on the planet. The focused planet shows a ring and its name, and the galaxy holds still while a planet has keyboard focus. Planet names also show on hover and selection (they were clipped and never visible before)
 - A planet whose own data is overdue (its refreshes stopped keeping up: more than two intervals old, judged per service on the server's clock) is dimmed and desaturated, stops pulsing, and says "data overdue" in its accessible name, its tooltip and the detail panel. Hover, selection and keyboard focus restore it to full strength. The header indicator still reports the oldest service
+- The Add Service dialog is a proper modal: it is announced as a dialog with a label, Escape closes it (not while a save is in flight), Tab and Shift+Tab wrap around inside it, and focus goes back to the button that opened it
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
 - Detail panel: pipeline stages with durations, last commit, dependencies in both directions
 - Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, and an "unknown" state
@@ -107,7 +108,7 @@ devops-galaxy/
 **Not built yet** (measured against [docs/02-requirements.md](docs/02-requirements.md))
 - Jenkins and GitLab adapters (the architecture supports them; only GitHub exists)
 - `prefers-reduced-motion` support for the galaxy's rotation and the star background (only the running-planet pulse respects it so far), zoom/pan
-- Keyboard handling for the Add Service dialog (Escape to close, focus kept inside it); arrow-key movement between planets (each planet is currently its own Tab stop)
+- Arrow-key movement between planets (each planet is currently its own Tab stop)
 - Authentication, a database, alerting and history (all deliberately out of scope for now)
 
 ## Documentation

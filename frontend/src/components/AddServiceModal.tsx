@@ -13,9 +13,10 @@
  * - Will save to database
  */
 
-import { useState, FC, ChangeEvent, FormEvent } from 'react'
+import { useState, useRef, FC, ChangeEvent, FormEvent } from 'react'
 import type { NewServiceInput, HealthStatus } from '../types'
 import { getUserMessage } from '../errors'
+import { useModalDialog } from '../hooks/useModalDialog'
 import './AddServiceModal.css'
 
 /**
@@ -57,6 +58,7 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
 
   const [errors, setErrors] = useState<FormErrors>({})
   const [submitting, setSubmitting] = useState<boolean>(false)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   const handleChange = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>): void => {
     const { name, value } = e.target
@@ -134,6 +136,9 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
     onClose()
   }
 
+  // Escape to close, Tab kept inside, focus back on the opener (hooks run before the early return)
+  useModalDialog({ isOpen, containerRef: dialogRef, onClose: handleCancel, saving: submitting })
+
   if (!isOpen) return null
 
   return (
@@ -142,10 +147,17 @@ const AddServiceModal: FC<AddServiceModalProps> = ({ isOpen, onClose, onAddServi
       <div className="modal-backdrop" onClick={handleCancel} />
 
       {/* Modal */}
-      <div className="modal-content">
+      <div
+        ref={dialogRef}
+        className="modal-content"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-service-title"
+        tabIndex={-1}
+      >
         <div className="modal-header">
-          <h2>Create New Service</h2>
-          <button className="modal-close" onClick={handleCancel}>✕</button>
+          <h2 id="add-service-title">Create New Service</h2>
+          <button type="button" className="modal-close" onClick={handleCancel} aria-label="Close dialog">✕</button>
         </div>
 
         <form onSubmit={handleSubmit} className="modal-form">
