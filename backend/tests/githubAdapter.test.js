@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { createGithubAdapter } from '../src/adapters/githubAdapter.js'
-import { AdapterError, RateLimitError } from '../src/errors.js'
+import { AdapterError, AuthError, RateLimitError } from '../src/errors.js'
 import { makeRun, makeJob, makeService, jsonResponse } from './helpers.js'
 
 /** A fake fetch that records calls and answers from a routing function. */
@@ -153,11 +153,37 @@ describe('fetchPipeline: errors', () => {
     await assert.rejects(failWith(401).fetchPipeline(makeService()), /GITHUB_TOKEN/)
   })
 
+  test('401 -> AuthError (an AdapterError), so the caller can tell a bad token from a bad repo', async () => {
+    await assert.rejects(failWith(401).fetchPipeline(makeService()), (err) => {
+      assert.ok(err instanceof AuthError)
+      assert.ok(err instanceof AdapterError)
+      assert.ok(!(err instanceof RateLimitError))
+      return true
+    })
+  })
+
+  test('401 never repeats the token in its message', async () => {
+    const adapter = adapterWith(fakeFetch(() => jsonResponse({ message: 'Bad credentials' }, { status: 401 })), { token: 'ghp_SECRET123' })
+    await assert.rejects(adapter.fetchPipeline(makeService()), (err) => {
+      assert.ok(!err.message.includes('ghp_SECRET123'))
+      return true
+    })
+  })
+
+  test('404 and a plain 403 are about one repository, not the token: they are not AuthErrors', async () => {
+    for (const status of [404, 403]) {
+      await assert.rejects(failWith(status).fetchPipeline(makeService()), (err) => {
+        assert.ok(!(err instanceof AuthError), String(status))
+        return true
+      })
+    }
+  })
+
   test('403 with no requests remaining -> RateLimitError with the reset time', async () => {
-    const adapter = failWith(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1788517200' })
+    const adapter = failWith(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1788519000' })
     await assert.rejects(adapter.fetchPipeline(makeService()), (err) => {
       assert.ok(err instanceof RateLimitError)
-      assert.equal(err.resetAt.getTime(), 1788517200 * 1000)
+      assert.equal(err.resetAt.getTime(), 1788519000 * 1000)
       return true
     })
   })
@@ -166,6 +192,24 @@ describe('fetchPipeline: errors', () => {
     await assert.rejects(failWith(429, { 'retry-after': '120' }).fetchPipeline(makeService()), (err) => {
       assert.ok(err instanceof RateLimitError)
       assert.equal(err.resetAt.toISOString(), '2026-09-04T10:37:45.000Z')
+      return true
+    })
+  })
+
+  test('429 with Retry-After as an HTTP date -> RateLimitError at that date (it used to be an Invalid Date)', async () => {
+    const adapter = failWith(429, { 'retry-after': 'Fri, 04 Sep 2026 10:45:45 GMT' })
+    await assert.rejects(adapter.fetchPipeline(makeService()), (err) => {
+      assert.ok(err instanceof RateLimitError)
+      assert.equal(err.resetAt.toISOString(), '2026-09-04T10:45:45.000Z')
+      return true
+    })
+  })
+
+  test('a rate limit with unusable reset headers still gives a valid resetAt (60 s from now)', async () => {
+    const adapter = failWith(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': 'tomorrow' })
+    await assert.rejects(adapter.fetchPipeline(makeService()), (err) => {
+      assert.ok(err instanceof RateLimitError)
+      assert.equal(err.resetAt.toISOString(), '2026-09-04T10:36:45.000Z')
       return true
     })
   })

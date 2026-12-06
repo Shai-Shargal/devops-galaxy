@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadConfig } from '../src/config.js'
+import { loadConfig, isLoopbackHost } from '../src/config.js'
 
 describe('loadConfig', () => {
   test('defaults for an empty environment', () => {
@@ -12,6 +12,19 @@ describe('loadConfig', () => {
     assert.equal(c.nodeEnv, 'development')
     assert.equal(c.servicesFiles.length, 1)
     assert.match(c.servicesFiles[0], /data\/services\.json$/)
+  })
+
+  test('listens on the loopback interface only by default (the API has no authentication)', () => {
+    assert.equal(loadConfig({}).host, '127.0.0.1')
+  })
+
+  test('HOST can open the server to other machines, e.g. 0.0.0.0 inside a container', () => {
+    assert.equal(loadConfig({ HOST: '0.0.0.0' }).host, '0.0.0.0')
+    assert.equal(loadConfig({ HOST: ' ::1 ' }).host, '::1')
+  })
+
+  test('a blank HOST falls back to loopback rather than binding to every interface', () => {
+    for (const HOST of ['', '   ']) assert.equal(loadConfig({ HOST }).host, '127.0.0.1', JSON.stringify(HOST))
   })
 
   test('polls every 5 minutes without a token (60 requests/hour budget)', () => {
@@ -65,5 +78,15 @@ describe('loadConfig', () => {
     assert.throws(() => loadConfig({ PORT: '70000' }), /PORT/)
     assert.throws(() => loadConfig({ REFRESH_INTERVAL: '50' }), /REFRESH_INTERVAL/)
     assert.throws(() => loadConfig({ REFRESH_INTERVAL: 'soon' }), /REFRESH_INTERVAL/)
+  })
+})
+
+describe('isLoopbackHost', () => {
+  test('recognises the addresses that only this machine can reach', () => {
+    for (const host of ['127.0.0.1', '127.1.2.3', '::1', 'localhost', 'LOCALHOST']) assert.equal(isLoopbackHost(host), true, host)
+  })
+
+  test('treats every other address, including the "all interfaces" ones, as exposed', () => {
+    for (const host of ['0.0.0.0', '::', '192.168.1.5', '10.0.0.1', 'example.com', '127.evil.com']) assert.equal(isLoopbackHost(host), false, host)
   })
 })

@@ -29,6 +29,7 @@ curl localhost:3000/api/services/vite/pipeline
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `PORT` | `3000` | |
+| `HOST` | `127.0.0.1` | The interface to listen on. The default means only this machine can connect, because **the API has no authentication** and serves CI status and commit messages (including those of private repositories). Set `0.0.0.0` to accept other machines (for example inside a container), and then put it behind a reverse proxy or network rule you control; the server prints a warning when you do. |
 | `GITHUB_TOKEN` | _unset_ | Optional for public repos, required for private ones. Read-only access is enough. |
 | `REFRESH_INTERVAL` | `30000` with a token, `300000` without | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API. |
@@ -112,11 +113,76 @@ job is still listed under `jobs` so nothing is hidden.
 
 - A failed refresh never discards good data: the last pipeline keeps being served,
   marked `"stale": true` with the error message.
-- On a GitHub rate limit, all refreshing pauses until the reset time
-  (visible as `rateLimitedUntil` in `/api/health`).
+- **Rate limit:** all refreshing pauses until GitHub's reset time (`Retry-After`, given as seconds or as
+  an HTTP date, or `x-ratelimit-reset`; an unusable value means 60 s, and nothing is believed beyond
+  2 hours). Every service the pause holds back says so in its `error`
+  (`Refresh paused: GitHub rate limit reached. Refreshing resumes at ...`) instead of looking untouched.
+  It resumes by itself.
+- **Rejected token (401):** this is not one broken service, it is all of them, so it is handled as one
+  condition. Refreshing pauses and the token is tried again every 5 minutes rather than every cycle, it is
+  reported in `/api/health` (`auth.rejected`), and it is logged once. It clears by itself the first time a
+  request succeeds. A 404 or a plain 403 is about one repository, so it only affects that service.
 - Completed runs never change, so their jobs are fetched once and reused.
 - A service that has never been fetched successfully is listed with
   `status: "unknown"` and an `error`, rather than failing the whole list.
+- Commit author **email addresses are not served**: the API is unauthenticated, so anything in a response
+  is public. The author's name is.
+
+## Is it healthy? (for operators)
+
+A healthy system, a failing one and one serving old data must look different. Three endpoints, three questions:
+
+| Endpoint | Question | Answers |
+|---|---|---|
+| `GET /api/health` | What is going on? | Always `200`; read `status` and `reasons` in the body |
+| `GET /api/health/live` | Is the process up? (use this for a restart decision) | `200 {"status":"alive"}` and nothing else: an outage at GitHub must never get a healthy process restarted |
+| `GET /api/health/ready` | Can it serve current data? | `200` when `ok` or `degraded`, **`503`** while `starting` or `down`, with the same body |
+
+`status` is one of:
+
+| Status | Meaning |
+|---|---|
+| `starting` | The first refresh has not finished. |
+| `ok` | Every service has current data and nothing is paused. |
+| `degraded` | Something is wrong (a service failing or showing old data, a rate-limit pause) but some data is current. |
+| `down` | It cannot produce current data: the token is rejected, or no service has current data. |
+
+A service shows **old data** when its last refresh failed, or when nobody has refreshed it for longer than
+`2 x REFRESH_INTERVAL + 10 s` (the same rule the UI uses to dim a planet). That second case needs no error at
+all, so a stopped refresh loop is noticed by its silence.
+
+```json
+{
+  "status": "degraded",
+  "reasons": ["1 of 3 services show old data (oldest 4m)."],
+  "counts": { "total": 3, "fresh": 2, "stale": 1, "failing": 0, "pending": 0 },
+  "oldestDataAgeMs": 240000,
+  "lastRefreshAt": "2026-12-06T16:20:30.000Z",
+  "lastSuccessAt": "2026-12-06T16:20:30.000Z",
+  "rateLimitedUntil": null,
+  "auth": { "rejected": false },
+  "githubAuthenticated": true
+}
+```
+
+`githubAuthenticated` only says that a token is *configured*; `auth.rejected` says whether GitHub *accepts* it
+(`auth` also carries `since`, `retryAt` and `message` when it is rejected). `failing` is a service with no data
+at all; `stale` has data, but old.
+
+**The log says what changed, not what persists.** One line per event, never one per cycle:
+
+```
+[aggregator] "payments" cannot be refreshed: GitHub API responded with 500     a service starts failing (or its reason changes)
+[aggregator] "payments" recovered
+[aggregator] GitHub rate limit reached; pausing refreshes until 2026-12-06T17:00:00.000Z
+[aggregator] rate limit window is over; refreshing has resumed
+[aggregator] GitHub rejected the token (401). Check GITHUB_TOKEN: ...          error level, once per episode
+[aggregator] GitHub token accepted again; refreshing has resumed
+[health] ok -> degraded: 1 of 3 services show old data (oldest 30s).           the overall status changed
+```
+
+Expected upstream failures are `warn`; `error` is for a rejected token and for bugs (with a stack trace).
+The token is never logged or served.
 
 ## Staying within GitHub's rate limit
 
@@ -147,7 +213,7 @@ and a changed run list always comes back as a normal 200, so a 304 can never hid
 
 Implemented (details in [`docs/06-api-design.md`](../docs/06-api-design.md)):
 
-- `GET /api/health` (status, last refresh, rate-limit pause, and GitHub request stats)
+- `GET /api/health`, `GET /api/health/live`, `GET /api/health/ready` (see "Is it healthy?")
 - `GET /api/services` (also returns the server's `timestamp` and `refreshIntervalMs`, so a client can tell how old each service's `lastUpdated` is and whether a refresh is overdue; add `?include=pipeline` to embed each service's pipeline: one request instead of one per service; every item also lists `dependsOn`)
 - `GET /api/services/:id`
 - `GET /api/services/:id/pipeline`
@@ -162,15 +228,17 @@ src/
 ├── server.js                    entry point: wiring, listen, graceful shutdown
 ├── app.js                       Express app factory (CORS, routes, error handling)
 ├── config.js                    environment -> config
-├── errors.js                    HttpError, AdapterError, RateLimitError
+├── errors.js                    HttpError, AdapterError, AuthError, RateLimitError
 ├── routes/services.js           /api/services routes
 ├── services/
 │   ├── serviceRegistry.js       load + validate data/services.json
-│   ├── pipelineAggregator.js    in-memory status, refresh, stale/rate-limit handling
+│   ├── pipelineAggregator.js    in-memory status, refresh, stale/rate-limit/token handling, change logs
+│   ├── healthSummary.js         pure: ok / degraded / down and why
 │   └── dataRefresh.js           scheduler
 └── adapters/
     ├── adapterRegistry.js       dataSource -> adapter
     ├── githubAdapter.js         HTTP: runs + jobs, auth, rate limits, jobs cache
+    ├── githubRateLimit.js       pure: when may we ask again (Retry-After seconds or date, reset epoch)
     └── githubMapping.js         pure: run/job -> status, stages, pipeline shape
 tests/                           node:test, one file per module
 ```

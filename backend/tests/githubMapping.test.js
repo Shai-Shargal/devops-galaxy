@@ -207,10 +207,15 @@ describe('normalizePipeline', () => {
       hash: 'abc123def456',
       message: 'Fix API response parsing',
       author: 'Alice Chen',
-      authorEmail: 'alice@example.com',
       url: 'https://github.com/acme/api/commit/abc123def456',
       pushedAt: '2026-09-04T09:55:00Z'
     })
+  })
+
+  test('never carries a commit author email (the API is unauthenticated, so it would be public)', () => {
+    const p = normalizePipeline({ service, run: makeRun(), status: 'green', jobs: [makeJob()], fetchedAt })
+    assert.equal('authorEmail' in p.lastCommit, false)
+    assert.ok(!JSON.stringify(p).includes('alice@example.com'), 'the address appears nowhere in the pipeline')
   })
 
   test('an in-progress run has no completedAt or totalDuration', () => {

@@ -10,7 +10,7 @@ original design intent and have drifted** (e.g. canvas/SVG vs GalaxyJS + DOM), s
 ```bash
 # backend (http://localhost:3000)
 cd backend && npm run dev          # restarts on change; loads backend/.env
-cd backend && npm test
+cd backend && npm test             # ~4 s; includes tests that spawn the real server against a fake GitHub
 
 # frontend (http://localhost:5173)
 cd frontend && npm run dev                              # mock data
@@ -23,7 +23,8 @@ cd frontend && npm run typecheck && npm test && npm run build
   The local Node may be newer, and **Node 22 has caught what a newer Node hid** (an unref'd `AbortSignal.timeout`
   timer). Before pushing, run both suites on both versions without installing anything:
   `npx -y node@22 -e "console.log(process.execPath)"` prints a binary; run `<that> --test` in `backend/` and
-  `<that> --test "src/**/*.test.ts"` in `frontend/`.
+  `<that> --test "src/**/*.test.ts"` in `frontend/`. Node 22 prints TAP (`# pass 263`), Node 24 the spec reporter
+  (`ℹ pass 263`): grep for both, or an empty result looks like success.
 - After every push, watch CI: `gh run list --workflow ci.yml --limit 1`, then `gh run view <id> --json jobs`.
 
 ## How we work (the user's preferences, learned the hard way)
@@ -98,6 +99,24 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
   (`timestamp - lastUpdated`); see `utils/freshness.ts`.
 - GitHub **ETags depend on request headers**; the adapter builds identical headers every time. A 304 costs nothing
   against the rate limit **only with a token**; unauthenticated it still counts.
+- **Failures must be visible, and quiet when nothing changed.** An operator has to be able to tell healthy from
+  failing, degraded or stale from `/api/health` and the log alone (`healthSummary.js`: `starting` / `ok` / `degraded` /
+  `down`, with reasons). Log **changes, not cycles**: a service failing (and a change of reason), recovering, a pause
+  starting and ending, the token rejected and accepted again, the overall status changing. Expected upstream failures
+  are `warn`; `error` is only a rejected token and real bugs (with a stack). A test counts the lines over many cycles.
+- **One pause, one reason** (`pipelineAggregator.js`): `pause = { until, reason: 'rate_limit' | 'auth', cause }`.
+  A 401 is `AuthError`, a global condition (all services, retried every 5 minutes, cleared by the first success); a 404 or
+  plain 403 is about one repository and must stay a plain `AdapterError`. Every service a pause holds back records
+  *why* in its `error`, so nothing looks untouched. An adapter's resume time is never trusted (`githubRateLimit.js` and
+  `usableResumeTime`): a bad value used to be an Invalid Date that threw inside the `catch`.
+- **Health thresholds mirror the UI.** `healthSummary.js` calls data stale when age > 2 x interval + 10 s, the same
+  rule as `frontend/src/utils/freshness.ts`; change one, change the other. `server.js` must pass `refreshIntervalMs` to
+  the aggregator (a test reads the source: no running process can show it).
+- **`/api/health` is 200 even when `down`**; `/live` is the restart check and touches nothing else (an outage at GitHub
+  must never get a healthy process restarted); `/ready` is 503 while `starting` or `down`. The frontend's
+  `healthCheck()` is unused today and would read anything but `ok` as unreachable: fix that before using it.
+- **Nothing private in responses.** The API has no authentication, so no commit author email is served (name only), and
+  `HOST` defaults to `127.0.0.1`. Binding wider is a decision (`HOST=0.0.0.0`) and the server warns when you do.
 
 ## Secrets and config
 
@@ -138,10 +157,19 @@ stages by those words.
 - Quote any argument containing `?` or `*` (an unquoted `--include=*.js` silently matched nothing and gave a false "none found").
 - `${PIPESTATUS[0]}` does not survive this harness; capture `$?` directly.
 - `.env` has no trailing newline: append with a leading `\n`.
+- macOS: `sed -i` needs a suffix argument (`sed -i ''`), and there is no `timeout` command: use `node --test --test-timeout=...`.
+  Edit files with an asserted Python replace instead.
+- Tests that start servers: `closeAllConnections()` before `close()`, or open keep-alive sockets and hung requests make
+  the suite wait forever. Spawn the real server (`tests/serverProcess.test.js`) with a minimal env and never `--env-file`,
+  so the real `.env` and token cannot reach it.
 
 ## Known gaps / next steps
 
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
+- The UI does not yet show `stale` or the error reason on the planet itself (the API sends both; only the overdue dimming
+  and the detail panel show them), and it still treats `unknown` from an upstream error like "no runs".
+- A stuck pipeline (queued or running for days) still shows as plain orange; there is no "stuck" state.
+- No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
 - Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and
   `/api/refresh` from the design docs are not built.

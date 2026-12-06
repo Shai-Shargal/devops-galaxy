@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createPipelineAggregator } from '../src/services/pipelineAggregator.js'
 import { createServiceRegistry } from '../src/services/serviceRegistry.js'
 import { createAdapterRegistry } from '../src/adapters/adapterRegistry.js'
-import { AdapterError, RateLimitError } from '../src/errors.js'
+import { AdapterError, AuthError, RateLimitError } from '../src/errors.js'
 import { makeService, silentLogger } from './helpers.js'
 
 const pipelineFor = (service, status = 'green') => ({
@@ -13,7 +13,7 @@ const pipelineFor = (service, status = 'green') => ({
 })
 
 /** Build an aggregator around a scriptable fake adapter and a manual clock. */
-function setup({ services = [makeService()], fetchPipeline, concurrency, adapterStats } = {}) {
+function setup({ services = [makeService()], fetchPipeline, concurrency, adapterStats, authRetryMs, refreshIntervalMs } = {}) {
   let nowMs = Date.parse('2026-09-04T10:00:00Z')
   const calls = []
   const adapter = {
@@ -24,18 +24,21 @@ function setup({ services = [makeService()], fetchPipeline, concurrency, adapter
     },
     ...(adapterStats && { stats: adapterStats })
   }
-  const logged = { warn: [], error: [] }
+  const logged = { warn: [], error: [], info: [] }
   const logger = {
     ...silentLogger,
     warn: (...a) => logged.warn.push(a),
-    error: (...a) => logged.error.push(a)
+    error: (...a) => logged.error.push(a),
+    info: (...a) => logged.info.push(a)
   }
   const aggregator = createPipelineAggregator({
     registry: createServiceRegistry(services),
     adapters: createAdapterRegistry([adapter]),
     now: () => new Date(nowMs),
     logger,
-    concurrency
+    concurrency,
+    ...(authRetryMs !== undefined && { authRetryMs }),
+    ...(refreshIntervalMs !== undefined && { refreshIntervalMs })
   })
   return { aggregator, calls, logged, advance: (ms) => (nowMs += ms) }
 }
@@ -220,6 +223,434 @@ describe('rate limiting', () => {
     const view = aggregator.view('api')
     assert.equal(view.stale, true)
     assert.match(view.error.message, /rate limit/i)
+  })
+})
+
+describe('rate limiting: nothing is left silent or broken', () => {
+  const limitAt = (resetAt) => async () => {
+    throw new RateLimitError('GitHub API rate limit reached', resetAt)
+  }
+
+  test('a rate limit with an unusable reset time still pauses (60 s), instead of breaking the refresh', async () => {
+    for (const resetAt of [new Date(Number.NaN), undefined, null, 'soon', new Date('2026-09-04T09:00:00Z')]) {
+      const { aggregator } = setup({ fetchPipeline: limitAt(resetAt) })
+      await assert.doesNotReject(aggregator.refreshAll(), String(resetAt))
+      assert.equal(aggregator.health().rateLimitedUntil, '2026-09-04T10:01:00.000Z', String(resetAt))
+      assert.match(aggregator.view('api').error.message, /rate limit/i, 'the failure is recorded for the service')
+    }
+  })
+
+  test('a reset time absurdly far away is capped at two hours', async () => {
+    const { aggregator } = setup({ fetchPipeline: limitAt(new Date('2099-01-01T00:00:00Z')) })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.health().rateLimitedUntil, '2026-09-04T12:00:00.000Z')
+  })
+
+  test('services the pause kept from being tried say so, instead of looking untouched', async () => {
+    const services = ['a', 'b', 'c'].map((id) => makeService({ id }))
+    const { aggregator } = setup({
+      services,
+      concurrency: 1,
+      fetchPipeline: limitAt(new Date('2026-09-04T10:10:00Z'))
+    })
+    await aggregator.refreshAll()
+    for (const id of ['b', 'c']) {
+      const view = aggregator.view(id)
+      assert.equal(view.fetched, true, `${id} has an entry`)
+      assert.equal(view.status, 'unknown')
+      assert.match(view.error.message, /paused/i, id)
+      assert.match(view.error.message, /rate limit/i, id)
+      assert.match(view.error.message, /10:10:00/, `${id} says when it resumes`)
+    }
+  })
+
+  test('while paused, every service that has data is flagged stale with the reason; nothing is refetched', async () => {
+    const services = ['a', 'b'].map((id) => makeService({ id }))
+    let limited = false
+    const { aggregator, calls, advance } = setup({
+      services,
+      fetchPipeline: (s) => (limited ? limitAt(new Date('2026-09-04T10:10:00Z'))() : Promise.resolve(pipelineFor(s)))
+    })
+    await aggregator.refreshAll()
+    limited = true
+    advance(30_000)
+    await aggregator.refreshAll() // hits the limit
+    const callsAtLimit = calls.length
+    advance(30_000)
+    await aggregator.refreshAll() // paused: returns at once
+    assert.equal(calls.length, callsAtLimit, 'no request while paused')
+    for (const id of ['a', 'b']) {
+      const view = aggregator.view(id)
+      assert.equal(view.status, 'green', 'the last known colour is kept')
+      assert.equal(view.stale, true, id)
+      assert.match(view.error.message, /rate limit/i, id)
+    }
+  })
+
+  test('a pause that begins before a service was ever tried marks it too, when refreshAll returns early', async () => {
+    const services = ['a', 'b'].map((id) => makeService({ id }))
+    const { aggregator, advance } = setup({
+      services,
+      concurrency: 1,
+      fetchPipeline: limitAt(new Date('2026-09-04T10:10:00Z'))
+    })
+    await aggregator.refreshAll()
+    advance(60_000)
+    await aggregator.refreshAll()
+    assert.match(aggregator.view('b').error.message, /paused/i)
+  })
+
+  test('everything recovers by itself once the pause is over', async () => {
+    const services = ['a', 'b'].map((id) => makeService({ id }))
+    let limited = true
+    const { aggregator, advance } = setup({
+      services,
+      concurrency: 1,
+      fetchPipeline: (s) => (limited ? limitAt(new Date('2026-09-04T10:10:00Z'))() : Promise.resolve(pipelineFor(s)))
+    })
+    await aggregator.refreshAll()
+    limited = false
+    advance(11 * 60_000)
+    await aggregator.refreshAll()
+    for (const id of ['a', 'b']) {
+      assert.equal(aggregator.view(id).error, null, id)
+      assert.equal(aggregator.view(id).stale, false, id)
+      assert.equal(aggregator.view(id).status, 'green', id)
+    }
+  })
+})
+
+describe('a rejected token (401)', () => {
+  const rejected = () => Promise.reject(new AuthError('GitHub rejected the token (401). Check GITHUB_TOKEN.'))
+  const three = ['a', 'b', 'c'].map((id) => makeService({ id }))
+
+  test('is one global condition: nothing else is tried, and every service says why', async () => {
+    const { aggregator, calls } = setup({ services: three, concurrency: 1, fetchPipeline: rejected })
+    await aggregator.refreshAll()
+    assert.equal(calls.length, 1, 'the other services are not tried with a token already known to be bad')
+    for (const id of ['a', 'b', 'c']) {
+      const view = aggregator.view(id)
+      assert.match(view.error.message, /token/i, id)
+      assert.equal(view.fetched, true, id)
+    }
+    assert.match(aggregator.view('b').error.message, /retry|resumes/i, 'a skipped service says when it will be tried again')
+  })
+
+  test('is not retried every cycle: it backs off for five minutes', async () => {
+    const { aggregator, calls, advance } = setup({ services: three, fetchPipeline: rejected })
+    await aggregator.refreshAll()
+    const first = calls.length
+    for (let i = 0; i < 9; i++) {
+      advance(30_000)
+      await aggregator.refreshAll()
+    }
+    assert.equal(calls.length, first, 'nine cycles (4.5 minutes) later: no requests')
+    advance(30_000 + 1)
+    await aggregator.refreshAll()
+    assert.ok(calls.length > first, 'after five minutes it tries again')
+  })
+
+  test('the backoff length is configurable', async () => {
+    const { aggregator, calls, advance } = setup({ fetchPipeline: rejected, authRetryMs: 10_000 })
+    await aggregator.refreshAll()
+    advance(9_000)
+    await aggregator.refreshAll()
+    assert.equal(calls.length, 1)
+    advance(2_000)
+    await aggregator.refreshAll()
+    assert.equal(calls.length, 2)
+  })
+
+  test('is reported by health, with when it started and when it will be retried', async () => {
+    const { aggregator } = setup({ fetchPipeline: rejected })
+    assert.deepEqual(aggregator.health().auth, { rejected: false })
+    await aggregator.refreshAll()
+    const { auth, rateLimitedUntil } = aggregator.health()
+    assert.equal(auth.rejected, true)
+    assert.equal(auth.since, '2026-09-04T10:00:00.000Z')
+    assert.equal(auth.retryAt, '2026-09-04T10:05:00.000Z')
+    assert.match(auth.message, /token/i)
+    assert.equal(rateLimitedUntil, null, 'it is not a rate limit')
+  })
+
+  test('data fetched while the token was still good is kept, flagged stale with the reason', async () => {
+    let bad = false
+    const { aggregator, advance } = setup({ fetchPipeline: (s) => (bad ? rejected() : Promise.resolve(pipelineFor(s))) })
+    await aggregator.refreshAll()
+    bad = true
+    advance(30_000)
+    await aggregator.refreshAll()
+    const view = aggregator.view('api')
+    assert.equal(view.status, 'green')
+    assert.equal(view.stale, true)
+    assert.match(view.error.message, /token/i)
+  })
+
+  test('the first rejection is logged once, loudly; the backoff does not repeat it every cycle', async () => {
+    const { aggregator, logged, advance } = setup({ services: three, fetchPipeline: rejected })
+    await aggregator.refreshAll()
+    for (let i = 0; i < 12; i++) {
+      advance(30_000)
+      await aggregator.refreshAll()
+    }
+    assert.equal(logged.error.length, 1, 'one error line for the whole episode, though it was retried once')
+    assert.match(String(logged.error[0][0]), /token/i)
+    assert.match(String(logged.error[0][0]), /GITHUB_TOKEN/)
+  })
+
+  test('recovers on its own: the first success clears the condition, and says so', async () => {
+    let bad = true
+    const { aggregator, logged, advance } = setup({
+      services: three,
+      fetchPipeline: (s) => (bad ? rejected() : Promise.resolve(pipelineFor(s)))
+    })
+    await aggregator.refreshAll()
+    bad = false
+    advance(5 * 60_000 + 1)
+    await aggregator.refreshAll()
+    assert.deepEqual(aggregator.health().auth, { rejected: false })
+    for (const id of ['a', 'b', 'c']) {
+      assert.equal(aggregator.view(id).error, null, id)
+      assert.equal(aggregator.view(id).status, 'green', id)
+    }
+    assert.ok(logged.info.some(([m]) => /token.*(accepted|valid|working)/i.test(String(m))), 'recovery is logged')
+  })
+
+  test('still rejected after the retry: backs off again, with no second error line', async () => {
+    const { aggregator, calls, logged, advance } = setup({ fetchPipeline: rejected })
+    await aggregator.refreshAll()
+    advance(5 * 60_000 + 1)
+    await aggregator.refreshAll()
+    assert.equal(calls.length, 2)
+    assert.equal(aggregator.health().auth.retryAt, '2026-09-04T10:10:00.001Z')
+    assert.equal(aggregator.health().auth.since, '2026-09-04T10:00:00.000Z', 'it has been rejected since the first time')
+    assert.equal(logged.error.length, 1)
+  })
+
+  test('an ordinary upstream error is NOT a token problem and pauses nothing', async () => {
+    const { aggregator, calls } = setup({
+      services: three,
+      concurrency: 1,
+      fetchPipeline: () => Promise.reject(new AdapterError('GitHub API responded with 500'))
+    })
+    await aggregator.refreshAll()
+    assert.equal(calls.length, 3, 'every service is still tried')
+    assert.deepEqual(aggregator.health().auth, { rejected: false })
+  })
+})
+
+describe('health: starting, ok, degraded, down', () => {
+  const fail500 = () => Promise.reject(new AdapterError('GitHub API responded with 500'))
+  const two = ['a', 'b'].map((id) => makeService({ id }))
+
+  test('starting before the first refresh has finished', () => {
+    const { aggregator } = setup({ services: two, fetchPipeline: (s) => pipelineFor(s) })
+    const h = aggregator.health()
+    assert.equal(h.status, 'starting')
+    assert.equal(h.lastRefreshAt, null)
+    assert.equal(h.lastSuccessAt, null)
+    assert.deepEqual(h.auth, { rejected: false })
+  })
+
+  test('ok once everything has been fetched', async () => {
+    const { aggregator } = setup({ services: two, fetchPipeline: (s) => pipelineFor(s) })
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.status, 'ok')
+    assert.deepEqual(h.counts, { total: 2, fresh: 2, stale: 0, failing: 0, pending: 0 })
+    assert.equal(h.lastSuccessAt, '2026-09-04T10:00:00.000Z')
+    assert.deepEqual(h.reasons, [])
+  })
+
+  test('degraded when one service fails and the other is fine; down when all do', async () => {
+    const some = setup({ services: two, fetchPipeline: (s) => (s.id === 'a' ? fail500() : pipelineFor(s)) })
+    await some.aggregator.refreshAll()
+    assert.equal(some.aggregator.health().status, 'degraded')
+    assert.match(some.aggregator.health().reasons.join(' '), /1 of 2 services cannot be fetched/)
+
+    const all = setup({ services: two, fetchPipeline: fail500 })
+    await all.aggregator.refreshAll()
+    assert.equal(all.aggregator.health().status, 'down')
+  })
+
+  test('lastSuccessAt only moves when a fetch succeeds, lastRefreshAt whenever a refresh finishes', async () => {
+    let ok = true
+    const { aggregator, advance } = setup({ fetchPipeline: (s) => (ok ? pipelineFor(s) : fail500()) })
+    await aggregator.refreshAll()
+    ok = false
+    advance(60_000)
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.lastSuccessAt, '2026-09-04T10:00:00.000Z')
+    assert.equal(h.lastRefreshAt, '2026-09-04T10:01:00.000Z')
+  })
+
+  test('data that is simply no longer refreshed (e.g. the scheduler died) becomes stale, then down, with no error at all', async () => {
+    const { aggregator, advance } = setup({ services: two, refreshIntervalMs: 30_000, fetchPipeline: (s) => pipelineFor(s) })
+    await aggregator.refreshAll()
+    advance(70_000)
+    assert.equal(aggregator.health().status, 'ok', '70 s is within 2 x 30 s + 10 s')
+    advance(1_000)
+    const h = aggregator.health()
+    assert.equal(h.status, 'down')
+    assert.equal(h.counts.stale, 2)
+    assert.match(h.reasons.join(' '), /old data/)
+  })
+
+  test('without a configured interval, age alone is never held against the data', async () => {
+    const { aggregator, advance } = setup({ fetchPipeline: (s) => pipelineFor(s) })
+    await aggregator.refreshAll()
+    advance(24 * 3_600_000)
+    assert.equal(aggregator.health().status, 'ok')
+  })
+
+  test('a rejected token is down at once, with the cause first', async () => {
+    const { aggregator } = setup({
+      services: two,
+      fetchPipeline: () => Promise.reject(new AuthError('GitHub rejected the token (401). Check GITHUB_TOKEN.'))
+    })
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.status, 'down')
+    assert.match(h.reasons[0], /GITHUB_TOKEN/)
+  })
+
+  test('a rate limit with current data is degraded and says when it ends', async () => {
+    let limited = false
+    const { aggregator, advance } = setup({
+      services: two,
+      refreshIntervalMs: 30_000,
+      fetchPipeline: (s) =>
+        limited && s.id === 'b'
+          ? Promise.reject(new RateLimitError('GitHub API rate limit reached', new Date('2026-09-04T10:10:00Z')))
+          : Promise.resolve(pipelineFor(s))
+    })
+    await aggregator.refreshAll()
+    limited = true
+    advance(30_000)
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.status, 'degraded')
+    assert.match(h.reasons.join(' '), /rate limit.*10:10:00/i)
+    assert.equal(h.rateLimitedUntil, '2026-09-04T10:10:00.000Z')
+  })
+
+  test('still reports the upstream stats', async () => {
+    const { aggregator } = setup({ adapterStats: () => ({ requests: 7 }), fetchPipeline: (s) => pipelineFor(s) })
+    assert.deepEqual(aggregator.health().upstream, { github: { requests: 7 } })
+  })
+})
+
+describe('operator logs: one line per change, never per cycle', () => {
+  const failWith = (message) => () => Promise.reject(new AdapterError(message))
+  const messages = (lines) => lines.map(([m]) => String(m))
+
+  test('a service that starts failing is named once, however many cycles it keeps failing', async () => {
+    const { aggregator, logged, advance } = setup({
+      services: [makeService({ id: 'api' }), makeService({ id: 'web' })],
+      fetchPipeline: (s) => (s.id === 'api' ? failWith('GitHub API responded with 500')() : pipelineFor(s))
+    })
+    for (let i = 0; i < 6; i++) {
+      await aggregator.refreshAll()
+      advance(30_000)
+    }
+    const lines = messages(logged.warn).filter((m) => m.includes('"api"'))
+    assert.equal(lines.length, 1, lines.join(' | '))
+    assert.match(lines[0], /500/)
+    assert.ok(!messages(logged.warn).some((m) => m.includes('"web"')), 'healthy services are not mentioned')
+  })
+
+  test('a change of reason is a new line (404 is a different problem from a timeout)', async () => {
+    let message = 'Repository or workflow not found (404)'
+    const { aggregator, logged } = setup({ fetchPipeline: () => failWith(message)() })
+    await aggregator.refreshAll()
+    message = 'GitHub request failed: timed out after 10000ms'
+    await aggregator.refreshAll()
+    await aggregator.refreshAll()
+    const lines = messages(logged.warn).filter((m) => m.includes('"api"'))
+    assert.equal(lines.length, 2)
+    assert.match(lines[0], /404/)
+    assert.match(lines[1], /timed out/)
+  })
+
+  test('recovery is logged once, naming the service', async () => {
+    let bad = true
+    const { aggregator, logged } = setup({ fetchPipeline: (s) => (bad ? failWith('boom')() : pipelineFor(s)) })
+    await aggregator.refreshAll()
+    bad = false
+    await aggregator.refreshAll()
+    await aggregator.refreshAll()
+    const lines = messages(logged.info).filter((m) => m.includes('"api"') && /recover/i.test(m))
+    assert.equal(lines.length, 1)
+  })
+
+  test('a service that never failed logs nothing', async () => {
+    const { aggregator, logged } = setup({ fetchPipeline: (s) => pipelineFor(s) })
+    for (let i = 0; i < 3; i++) await aggregator.refreshAll()
+    assert.equal(logged.warn.length + logged.error.length, 0)
+    assert.ok(!messages(logged.info).some((m) => /recover/i.test(m)))
+  })
+
+  test('a rate limit is logged when it starts and when it ends, not every paused cycle', async () => {
+    let limited = true
+    const { aggregator, logged, advance } = setup({
+      fetchPipeline: (s) =>
+        limited
+          ? Promise.reject(new RateLimitError('GitHub API rate limit reached', new Date('2026-09-04T10:10:00Z')))
+          : Promise.resolve(pipelineFor(s))
+    })
+    await aggregator.refreshAll()
+    for (let i = 0; i < 5; i++) {
+      advance(30_000)
+      await aggregator.refreshAll()
+    }
+    assert.equal(messages(logged.warn).filter((m) => /pausing/i.test(m)).length, 1)
+    limited = false
+    advance(10 * 60_000)
+    await aggregator.refreshAll()
+    await aggregator.refreshAll()
+    assert.equal(messages(logged.info).filter((m) => /resumed/i.test(m)).length, 1)
+  })
+
+  test('the overall status is logged when it changes, with the reasons, and not otherwise', async () => {
+    let bad = false
+    const { aggregator, logged, advance } = setup({
+      services: ['a', 'b'].map((id) => makeService({ id })),
+      fetchPipeline: (s) => (bad && s.id === 'a' ? failWith('boom')() : pipelineFor(s))
+    })
+    const statusLines = () =>
+      [...logged.info, ...logged.warn, ...logged.error].map(([m]) => String(m)).filter((m) => m.startsWith('[health]'))
+
+    await aggregator.refreshAll()
+    assert.equal(statusLines().length, 0, 'starting -> ok is not news')
+    bad = true
+    for (let i = 0; i < 3; i++) {
+      advance(30_000)
+      await aggregator.refreshAll()
+    }
+    assert.equal(statusLines().length, 1, statusLines().join(' | '))
+    assert.match(logged.warn.at(-1)[0], /^\[health\] ok -> degraded/, 'trouble is a warning')
+    assert.match(logged.warn.at(-1)[0], /1 of 2 services show old data/, 'it had good data first, so it is stale, not failing')
+    bad = false
+    advance(30_000)
+    await aggregator.refreshAll()
+    assert.equal(statusLines().length, 2)
+    assert.match(logged.info.at(-1)[0], /^\[health\] degraded -> ok/, 'recovery is info')
+  })
+
+  test('starting straight into trouble is reported as the first status (the first refresh failed)', async () => {
+    const { aggregator, logged } = setup({ fetchPipeline: failWith('GitHub API responded with 500') })
+    await aggregator.refreshAll()
+    const lines = [...logged.warn, ...logged.error].map(([m]) => String(m)).filter((m) => m.startsWith('[health]'))
+    assert.equal(lines.length, 1)
+    assert.match(lines[0], /starting -> down/)
+  })
+
+  test('unexpected errors are still logged as bugs, with the error object (stack)', async () => {
+    const { aggregator, logged } = setup({ fetchPipeline: () => Promise.reject(new TypeError('bug')) })
+    await aggregator.refreshAll()
+    assert.equal(logged.error.length, 1)
+    assert.ok(logged.error[0].some((a) => a instanceof TypeError))
   })
 })
 

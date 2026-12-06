@@ -18,8 +18,9 @@
  *    so the caller can stop polling until then.
  */
 
-import { AdapterError, RateLimitError } from '../errors.js'
+import { AdapterError, AuthError, RateLimitError } from '../errors.js'
 import { normalizePipeline, pickRun } from './githubMapping.js'
+import { rateLimitResetAt } from './githubRateLimit.js'
 
 // Headroom: PR and cancelled runs are skipped, and busy repos can have many in a row
 const RUNS_PER_PAGE = 20
@@ -110,15 +111,10 @@ export function createGithubAdapter({
       response.status === 429 || (response.status === 403 && (remaining === '0' || retryAfter))
 
     if (rateLimited) {
-      const resetAt = retryAfter
-        ? new Date(now().getTime() + Number(retryAfter) * 1000)
-        : reset
-          ? new Date(Number(reset) * 1000)
-          : new Date(now().getTime() + 60_000)
-      throw new RateLimitError('GitHub API rate limit reached', resetAt)
+      throw new RateLimitError('GitHub API rate limit reached', rateLimitResetAt({ retryAfter, reset, now: now() }))
     }
     if (response.status === 401) {
-      throw new AdapterError('GitHub rejected the token (401). Check GITHUB_TOKEN.')
+      throw new AuthError('GitHub rejected the token (401). Check GITHUB_TOKEN: it may have expired or been revoked.')
     }
     if (response.status === 404) {
       throw new AdapterError(

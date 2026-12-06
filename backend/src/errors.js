@@ -30,3 +30,14 @@ export class RateLimitError extends AdapterError {
     this.resetAt = resetAt
   }
 }
+
+/**
+ * The upstream API rejected our credentials (e.g. an expired or revoked token). It affects every
+ * request, not one service, so the aggregator treats it as a global condition and backs off.
+ */
+export class AuthError extends AdapterError {
+  constructor(message, { cause } = {}) {
+    super(message, { cause })
+    this.name = 'AuthError'
+  }
+}

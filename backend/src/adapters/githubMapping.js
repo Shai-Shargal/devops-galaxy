@@ -155,11 +155,11 @@ export function normalizePipeline({ service, run, status, jobs, fetchedAt }) {
     status,
     stages: buildStages(jobs),
     jobs: summarizeJobs(jobs),
+    // No author email on purpose: the API is unauthenticated, so anything here is public.
     lastCommit: {
       hash: run.head_sha ?? commit?.id ?? '',
       message: firstLine(commit?.message),
       author: commit?.author?.name ?? run.actor?.login ?? '',
-      authorEmail: commit?.author?.email ?? '',
       url: repoUrl && run.head_sha ? `${repoUrl}/commit/${run.head_sha}` : '',
       pushedAt: commit?.timestamp ?? null
     },

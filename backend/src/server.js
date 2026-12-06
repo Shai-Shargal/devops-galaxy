@@ -2,7 +2,7 @@
  * Entry point: load config, build the object graph, start refreshing, listen.
  */
 
-import { loadConfig } from './config.js'
+import { loadConfig, isLoopbackHost } from './config.js'
 import { createApp } from './app.js'
 import { loadServiceRegistry } from './services/serviceRegistry.js'
 import { createPipelineAggregator } from './services/pipelineAggregator.js'
@@ -18,7 +18,7 @@ const adapters = createAdapterRegistry([
 const registry = loadServiceRegistry(config.servicesFiles, {
   supportedSources: adapters.supportedSources()
 })
-const aggregator = createPipelineAggregator({ registry, adapters })
+const aggregator = createPipelineAggregator({ registry, adapters, refreshIntervalMs: config.refreshIntervalMs })
 const scheduler = createScheduler({
   refresh: () => aggregator.refreshAll(),
   intervalMs: config.refreshIntervalMs
@@ -32,11 +32,19 @@ if (!config.githubToken) {
   )
 }
 
-const server = app.listen(config.port, () => {
+const server = app.listen(config.port, config.host, () => {
+  const { address, port } = server.address()
   console.log(
-    `[server] DevOps Galaxy API on http://localhost:${server.address().port} ` +
+    `[server] DevOps Galaxy API on http://${address.includes(':') ? `[${address}]` : address}:${port} ` +
       `(${registry.size} services, refresh every ${config.refreshIntervalMs / 1000}s)`
   )
+  if (!isLoopbackHost(config.host)) {
+    console.warn(
+      `[server] HOST=${config.host}: the API is reachable from other machines and has NO authentication. ` +
+        'It serves CI status and commit messages (including those of private repositories); ' +
+        'put it behind a reverse proxy or network rule you control.'
+    )
+  }
   scheduler.start()
 })
 

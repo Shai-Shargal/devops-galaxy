@@ -13,15 +13,32 @@ export function createApp({ config, registry, aggregator, logger = console }) {
   app.disable('x-powered-by')
   app.use(cors({ origin: config.corsOrigins, methods: ['GET'] }))
 
+  // Three questions, three endpoints:
+  //   /api/health        what is going on? The details; `status` is ok | starting | degraded | down.
+  //                      Always 200 (the process answered): monitors read the body.
+  //   /api/health/live   is the process up? For a restart decision. Touches nothing else, so an upstream
+  //                      outage can never get a healthy process restarted.
+  //   /api/health/ready  can it serve current data? 503 while starting or down, with the reasons.
+  const report = () => ({
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    services: registry.size,
+    // Whether a token is CONFIGURED. Whether GitHub accepts it is `auth.rejected`.
+    githubAuthenticated: Boolean(config.githubToken),
+    ...aggregator.health()
+  })
+
   app.get('/api/health', (req, res) => {
-    res.json({
-      status: 'ok',
-      timestamp: new Date().toISOString(),
-      uptimeSeconds: Math.round(process.uptime()),
-      services: registry.size,
-      githubAuthenticated: Boolean(config.githubToken),
-      ...aggregator.health()
-    })
+    res.json(report())
+  })
+
+  app.get('/api/health/live', (req, res) => {
+    res.json({ status: 'alive' })
+  })
+
+  app.get('/api/health/ready', (req, res) => {
+    const body = report()
+    res.status(body.status === 'starting' || body.status === 'down' ? 503 : 200).json(body)
   })
 
   app.use(

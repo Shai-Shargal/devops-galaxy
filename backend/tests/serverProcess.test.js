@@ -1,0 +1,200 @@
+/**
+ * The real server process (src/server.js), started the way an operator starts it, against a fake
+ * GitHub. Covers what unit tests cannot: that the pieces are wired together, which interface it
+ * listens on, and what an operator sees in the output. The child gets a minimal environment, so
+ * neither the real backend/.env nor a real token can ever reach it.
+ */
+
+import { test, describe, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { makeRun, makeJob } from './helpers.js'
+
+const BACKEND = fileURLToPath(new URL('..', import.meta.url))
+const TOKEN = 'ghp_FAKE_TOKEN_FOR_PROCESS_TEST_0123456789'
+
+let fake
+let tmp
+let servicesFile
+const children = new Set()
+
+before(async () => {
+  tmp = mkdtempSync(path.join(os.tmpdir(), 'galaxy-process-'))
+  servicesFile = path.join(tmp, 'services.json')
+  writeFileSync(servicesFile, JSON.stringify({
+    services: [{ id: 'api', name: 'API', team: 'T', dataSource: 'github', dataSourceId: 'acme/api', workflow: 'ci.yml' }]
+  }))
+  const state = { tokenValid: true, requests: 0 }
+  state.server = http.createServer((req, res) => {
+    state.requests += 1
+    const send = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(body))
+    }
+    if (req.headers.authorization && !state.tokenValid) return send(401, { message: 'Bad credentials' })
+    if (req.url.includes('/jobs')) return send(200, { jobs: [makeJob({ name: 'Build' })] })
+    send(200, { workflow_runs: [makeRun({ head_repository: { full_name: 'acme/api' } })] })
+  })
+  await new Promise((resolve) => state.server.listen(0, '127.0.0.1', resolve))
+  state.url = `http://127.0.0.1:${state.server.address().port}`
+  fake = state
+})
+
+after(async () => {
+  for (const child of children) child.kill('SIGKILL')
+  fake.server.closeAllConnections()
+  await new Promise((resolve) => fake.server.close(resolve))
+  rmSync(tmp, { recursive: true, force: true })
+})
+
+const freePort = () =>
+  new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address()
+      probe.close(() => resolve(port))
+    })
+  })
+
+const until = async (check, what, timeoutMs = 10_000) => {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      const value = await check()
+      if (value) return value
+    } catch {
+      // not up yet
+    }
+    if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
+/** Start the backend like `npm start` does (without loading a .env file). */
+async function startBackend(env = {}) {
+  const port = await freePort()
+  const child = spawn(process.execPath, ['src/server.js'], {
+    cwd: BACKEND,
+    env: {
+      PATH: process.env.PATH,
+      PORT: String(port),
+      SERVICES_FILE: servicesFile,
+      GITHUB_API_URL: fake.url,
+      GITHUB_TOKEN: TOKEN,
+      REFRESH_INTERVAL: '1000',
+      ...env
+    }
+  })
+  children.add(child)
+  let output = ''
+  child.stdout.on('data', (d) => (output += d))
+  child.stderr.on('data', (d) => (output += d))
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })))
+  await until(() => /DevOps Galaxy API on/.test(output), 'the server to start')
+  return {
+    port,
+    output: () => output,
+    exited,
+    child,
+    health: async (host = '127.0.0.1') => (await fetch(`http://${host}:${port}/api/health`)).json(),
+    stop: async () => {
+      child.kill('SIGTERM')
+      return exited
+    }
+  }
+}
+
+describe('which interface it listens on', () => {
+  test('by default only the loopback one: the log says so, and another interface of this machine is refused', async () => {
+    const backend = await startBackend()
+    try {
+      assert.match(backend.output(), /API on http:\/\/127\.0\.0\.1:\d+/)
+      assert.ok(!/NO authentication/.test(backend.output()), 'no warning needed when only this machine can connect')
+      assert.equal((await backend.health()).githubAuthenticated, true)
+
+      const external = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)
+      if (external) {
+        await assert.rejects(backend.health(external.address), (err) => {
+          assert.equal(err.cause?.code, 'ECONNREFUSED', 'connecting on a non-loopback address must be refused')
+          return true
+        })
+      }
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('HOST=0.0.0.0 opens it up, and the output warns that the API has no authentication', async () => {
+    const backend = await startBackend({ HOST: '0.0.0.0' })
+    try {
+      assert.match(backend.output(), /HOST=0\.0\.0\.0/)
+      assert.match(backend.output(), /NO authentication/)
+      assert.equal((await backend.health()).services, 1)
+    } finally {
+      await backend.stop()
+    }
+  })
+})
+
+describe('what an operator sees', () => {
+  test('a healthy start: health becomes ok, ready is 200, and SIGTERM exits cleanly (code 0)', async () => {
+    fake.tokenValid = true
+    const backend = await startBackend()
+    const h = await until(async () => {
+      const body = await backend.health()
+      return body.status === 'ok' && body
+    }, 'health to become ok')
+    assert.equal(h.counts.fresh, 1)
+    assert.equal((await fetch(`http://127.0.0.1:${backend.port}/api/health/ready`)).status, 200)
+    assert.equal((await fetch(`http://127.0.0.1:${backend.port}/api/health/live`)).status, 200)
+    const { code } = await backend.stop()
+    assert.equal(code, 0)
+  })
+
+  test('a rejected token: health says down and why, ready is 503, the output has one clear error and never the token', async () => {
+    fake.tokenValid = false
+    const backend = await startBackend()
+    try {
+      const h = await until(async () => {
+        const body = await backend.health()
+        return body.status === 'down' && body
+      }, 'health to become down')
+      assert.equal(h.auth.rejected, true)
+      assert.match(h.reasons[0], /GITHUB_TOKEN/)
+      assert.equal((await fetch(`http://127.0.0.1:${backend.port}/api/health/ready`)).status, 503)
+      assert.equal((await fetch(`http://127.0.0.1:${backend.port}/api/health/live`)).status, 200, 'the process itself is fine')
+
+      // let several refresh intervals (1 s each) pass: the backoff must keep it to one line and few requests
+      const requestsThen = fake.requests
+      await new Promise((resolve) => setTimeout(resolve, 3_500))
+      assert.equal(fake.requests, requestsThen, 'backing off: no requests in the following 3.5 seconds')
+      // the whole episode is two lines (the cause, and the status change it led to), however long it lasts
+      const lines = backend.output().split('\n')
+      const cause = lines.filter((l) => l.startsWith('[aggregator]') && /GITHUB_TOKEN/.test(l))
+      const status = lines.filter((l) => l.startsWith('[health]'))
+      assert.equal(cause.length, 1, cause.join('\n'))
+      assert.equal(status.length, 1, status.join('\n'))
+      assert.match(status[0], /starting -> down/)
+      assert.ok(!backend.output().includes(TOKEN), 'the token never appears in the output')
+    } finally {
+      await backend.stop()
+      fake.tokenValid = true
+    }
+  })
+})
+
+describe('wiring that no behaviour of the running process can show', () => {
+  // With the adapter's request timeout, a stuck GitHub turns into an ERROR long before data is old enough
+  // to be flagged by age alone, so a process test cannot tell whether server.js passed the refresh interval
+  // on. Without it, health could not catch a refresh loop that stops with no error at all (the unit tests
+  // prove the rule; this proves it is switched on). Same idea as the reduced-motion CSS guard: read the source.
+  test('server.js tells the aggregator how often data is meant to be refreshed', () => {
+    const source = readFileSync(path.join(BACKEND, 'src/server.js'), 'utf8')
+    assert.match(source, /createPipelineAggregator\(\{[^}]*\brefreshIntervalMs:\s*config\.refreshIntervalMs\b[^}]*\}\)/)
+  })
+})

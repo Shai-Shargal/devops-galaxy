@@ -32,9 +32,23 @@ const views = {
   pending: { fetched: false, status: 'unknown', pipeline: null, noPipeline: false, fetchedAt: null, error: null, stale: false }
 }
 
+/** What the fake aggregator reports as its health; tests change it to play out a situation. */
+const okHealth = {
+  status: 'ok',
+  reasons: [],
+  counts: { total: 5, fresh: 5, stale: 0, failing: 0, pending: 0 },
+  oldestDataAgeMs: 4_000,
+  lastRefreshAt: '2026-09-04T10:00:00Z',
+  lastSuccessAt: '2026-09-04T10:00:00Z',
+  rateLimitedUntil: null,
+  auth: { rejected: false },
+  upstream: {}
+}
+let currentHealth = okHealth
+
 const aggregator = {
   view: (id) => views[id],
-  health: () => ({ lastRefreshAt: '2026-09-04T10:00:00Z', rateLimitedUntil: null })
+  health: () => currentHealth
 }
 
 let server
@@ -188,13 +202,97 @@ describe('GET /api/services/:id/pipeline', () => {
 })
 
 describe('GET /api/health', () => {
+  const withHealth = async (health, fn) => {
+    currentHealth = { ...okHealth, ...health }
+    try {
+      return await fn()
+    } finally {
+      currentHealth = okHealth
+    }
+  }
+
   test('reports ok with operational info and no secrets', async () => {
     const body = await (await api('/api/health')).json()
     assert.equal(body.status, 'ok')
     assert.equal(body.services, 5)
     assert.equal(body.githubAuthenticated, false)
     assert.equal(body.lastRefreshAt, '2026-09-04T10:00:00Z')
+    assert.equal(body.lastSuccessAt, '2026-09-04T10:00:00Z')
     assert.equal(body.rateLimitedUntil, null)
+    assert.deepEqual(body.auth, { rejected: false })
+    assert.deepEqual(body.counts, okHealth.counts)
+    assert.deepEqual(body.reasons, [])
+  })
+
+  test('the status is the aggregator\'s, not a constant: degraded and down are reported as such', async () => {
+    for (const status of ['starting', 'degraded', 'down']) {
+      await withHealth({ status, reasons: [`why it is ${status}`] }, async () => {
+        const res = await api('/api/health')
+        assert.equal(res.status, 200, 'the body carries the news; the endpoint itself answered')
+        const body = await res.json()
+        assert.equal(body.status, status)
+        assert.deepEqual(body.reasons, [`why it is ${status}`])
+      })
+    }
+  })
+
+  test('says why a token problem is a token problem, without ever containing a token', async () => {
+    const auth = { rejected: true, since: '2026-09-04T10:00:00.000Z', retryAt: '2026-09-04T10:05:00.000Z', message: 'GitHub rejected the token (401). Check GITHUB_TOKEN.' }
+    await withHealth({ status: 'down', auth }, async () => {
+      const text = await (await api('/api/health')).text()
+      assert.deepEqual(JSON.parse(text).auth, auth)
+      assert.ok(!/ghp_|github_pat_/.test(text))
+    })
+  })
+})
+
+describe('GET /api/health/live', () => {
+  test('answers 200 whatever the data looks like: it only says the process is up', async () => {
+    for (const status of ['ok', 'starting', 'degraded', 'down']) {
+      currentHealth = { ...okHealth, status }
+      const res = await api('/api/health/live')
+      assert.equal(res.status, 200, status)
+      assert.equal((await res.json()).status, 'alive')
+    }
+    currentHealth = okHealth
+  })
+
+  test('does not depend on the aggregator at all', async () => {
+    const exploding = { ...aggregator, health: () => { throw new Error('boom') } }
+    const app = createApp({ config, registry: createServiceRegistry(services), aggregator: exploding, logger: silentLogger })
+    const s = app.listen(0)
+    await new Promise((resolve) => s.once('listening', resolve))
+    try {
+      assert.equal((await fetch(`http://localhost:${s.address().port}/api/health/live`)).status, 200)
+    } finally {
+      await new Promise((resolve) => s.close(resolve))
+    }
+  })
+})
+
+describe('GET /api/health/ready', () => {
+  const readyWith = async (status) => {
+    currentHealth = { ...okHealth, status, reasons: status === 'ok' ? [] : [`because ${status}`] }
+    try {
+      return await api('/api/health/ready')
+    } finally {
+      currentHealth = okHealth
+    }
+  }
+
+  test('200 when it can serve current data: ok, and also degraded (some data is better than none)', async () => {
+    assert.equal((await readyWith('ok')).status, 200)
+    assert.equal((await readyWith('degraded')).status, 200)
+  })
+
+  test('503 while starting and when down, with the reasons in the body so the failure explains itself', async () => {
+    for (const status of ['starting', 'down']) {
+      const res = await readyWith(status)
+      assert.equal(res.status, 503, status)
+      const body = await res.json()
+      assert.equal(body.status, status)
+      assert.deepEqual(body.reasons, [`because ${status}`])
+    }
   })
 })
 

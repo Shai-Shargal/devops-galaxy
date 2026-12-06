@@ -60,7 +60,7 @@ Browser (React)  ──GET /api/services?include=pipeline──▶  Backend (Exp
                                                            refreshed in the background
 ```
 
-The browser never talks to GitHub. The backend refreshes status on its own schedule and keeps it in memory, so a page load is a cheap read and GitHub's rate limit does not depend on how many people look at the dashboard. If GitHub fails, the last good data keeps being served and is marked stale.
+The browser never talks to GitHub. The backend refreshes status on its own schedule and keeps it in memory, so a page load is a cheap read and GitHub's rate limit does not depend on how many people look at the dashboard. If GitHub fails, the last good data keeps being served and is marked stale, and an operator can always tell a healthy system from a failing one: `/api/health` reports `ok`, `degraded` or `down` with the reasons (an expired token, a rate limit, a service that cannot be fetched, data nobody is refreshing), `/api/health/ready` answers `503` when it is down, and the log says what changed rather than repeating itself. The backend listens on `127.0.0.1` only unless you set `HOST`, because its API has no authentication (see [backend/README.md](backend/README.md)).
 
 ## Project structure
 
@@ -100,7 +100,8 @@ devops-galaxy/
 - The Add Service dialog is a proper modal: it is announced as a dialog with a label, Escape closes it (not while a save is in flight), Tab and Shift+Tab wrap around inside it, and focus goes back to the button that opened it
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
 - Detail panel: pipeline stages with durations, last commit, dependencies in both directions
-- Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, and an "unknown" state
+- Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, token-expiry handling, and an "unknown" state
+- Operator health: `ok` / `degraded` / `down` with reasons, separate live and ready endpoints, one log line per change
 - The browser polls at the backend's `refreshIntervalMs` (bounded to 5 s – 5 min; 30 s until the backend has said)
 - Conditional requests to GitHub (`ETag`): with a token, a refresh where nothing changed costs nothing against the rate limit
 - Demo mode with editable mock data

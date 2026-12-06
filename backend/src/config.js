@@ -12,6 +12,7 @@ const DEFAULT_SERVICES_FILE = fileURLToPath(new URL('../data/services.json', imp
 const DEFAULT_INTERVAL_WITH_TOKEN_MS = 30_000
 const DEFAULT_INTERVAL_WITHOUT_TOKEN_MS = 300_000
 const MIN_INTERVAL_MS = 1_000
+const DEFAULT_HOST = '127.0.0.1'
 
 function parseInteger(name, raw, { min, max }) {
   const value = Number(raw)
@@ -30,6 +31,12 @@ function parseFileList(raw, fallback) {
   return files.length > 0 ? files : [fallback]
 }
 
+/** Is `host` an address that only this machine can reach? (Anything else exposes the API.) */
+export function isLoopbackHost(host) {
+  const h = host.toLowerCase()
+  return h === 'localhost' || h === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
+}
+
 export function loadConfig(env = process.env) {
   const githubToken = env.GITHUB_TOKEN?.trim() || null
 
@@ -46,6 +53,9 @@ export function loadConfig(env = process.env) {
   return {
     nodeEnv: env.NODE_ENV || 'development',
     port: env.PORT ? parseInteger('PORT', env.PORT, { min: 0, max: 65535 }) : 3000,
+    // Loopback by default: the API has no authentication, so reaching it from other machines must be
+    // a decision (HOST=0.0.0.0, e.g. inside a container), never an accident of a bare listen(port).
+    host: env.HOST?.trim() || DEFAULT_HOST,
     githubToken,
     githubApiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
     refreshIntervalMs,
