@@ -270,7 +270,7 @@ describe('computeFreshness', () => {
     for (const bad of [null, undefined, 'x', 42, [], {}, { services: 'nope' }, { services: [null, 5] }]) {
       assert.deepEqual(
         computeFreshness(bad),
-        { dataAgeMs: null, refreshIntervalMs: null, serviceAgesMs: {} },
+        { dataAgeMs: null, refreshIntervalMs: null, serviceAgesMs: {}, warmingUp: false },
         JSON.stringify(bad)
       )
     }
@@ -314,5 +314,87 @@ describe('computeFreshness', () => {
       const f = computeFreshness({ timestamp: now, services: [{ lastUpdated: '2026-09-04T09:10:00Z' }, { id: 'ok', lastUpdated: '2026-09-04T10:09:55Z' }] })
       assert.equal(f.dataAgeMs, 60 * 60_000)
     })
+  })
+})
+
+describe('mapApiService: what the planet needs to tell the truth', () => {
+  test('carries stale data through as stale (the backend sends it, the planet shows it)', () => {
+    assert.equal(mapApiService(api({ stale: true, error: 'upstream down' }), 0, layout).stale, true)
+  })
+
+  test('a service that is not stale has no stale flag', () => {
+    assert.equal('stale' in mapApiService(api(), 0, layout), false)
+    assert.equal('stale' in mapApiService(api({ stale: false }), 0, layout), false)
+  })
+
+  test('only a real true counts as stale', () => {
+    for (const junk of ['true', 1, {}, [], null]) {
+      assert.equal('stale' in mapApiService(api({ stale: junk as never }), 0, layout), false, String(junk))
+    }
+  })
+
+  test('maps why a service is unknown, for the three reasons the backend gives', () => {
+    for (const reason of ['not_fetched', 'no_runs', 'error']) {
+      const s = mapApiService(api({ status: 'unknown', pipeline: null, unknownReason: reason as never }), 0, layout)
+      assert.equal(s.unknownReason, reason)
+    }
+  })
+
+  test('an unknown reason it does not recognise is dropped, not shown or trusted', () => {
+    for (const junk of ['sad', '', 7, null, {}]) {
+      const s = mapApiService(api({ status: 'unknown', pipeline: null, unknownReason: junk as never }), 0, layout)
+      assert.equal('unknownReason' in s, false, String(junk))
+    }
+  })
+
+  test('maps what an unfinished run is doing and how long it has been going', () => {
+    const run = mapApiService(
+      api({ status: 'orange', pipeline: pipeline({ status: 'orange', runState: 'waiting', activeForSeconds: 5400, stuck: true }) }),
+      0, layout
+    ).pipeline!.latestRun
+    assert.equal(run.runState, 'waiting')
+    assert.equal(run.activeForSeconds, 5400)
+    assert.equal(run.stuck, true)
+  })
+
+  test('a finished run carries none of it', () => {
+    const run = mapApiService(api(), 0, layout).pipeline!.latestRun
+    assert.equal('runState' in run, false)
+    assert.equal('activeForSeconds' in run, false)
+    assert.equal('stuck' in run, false)
+  })
+
+  test('garbage in those fields is dropped, so a bad value can never make a planet claim something', () => {
+    const run = mapApiService(
+      api({
+        status: 'orange',
+        pipeline: pipeline({ status: 'orange', runState: 'exploding' as never, activeForSeconds: -5, stuck: 'yes' as never })
+      }),
+      0, layout
+    ).pipeline!.latestRun
+    assert.equal('runState' in run, false)
+    assert.equal('activeForSeconds' in run, false)
+    assert.equal('stuck' in run, false)
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, '60' as never]) {
+      const r = mapApiService(api({ status: 'orange', pipeline: pipeline({ status: 'orange', activeForSeconds: bad }) }), 0, layout).pipeline!.latestRun
+      assert.equal('activeForSeconds' in r, false, String(bad))
+    }
+  })
+})
+
+describe('computeFreshness: warmingUp', () => {
+  const at = '2026-09-04T10:10:00Z'
+  test('is true only when the backend says it is warming up', () => {
+    assert.equal(computeFreshness({ timestamp: at, services: [], warmingUp: true }).warmingUp, true)
+    assert.equal(computeFreshness({ timestamp: at, services: [], warmingUp: false }).warmingUp, false)
+  })
+  test('is false when the backend says nothing, or something that is not a boolean true', () => {
+    assert.equal(computeFreshness({ timestamp: at, services: [] }).warmingUp, false)
+    for (const junk of ['true', 1, {}, null]) {
+      assert.equal(computeFreshness({ timestamp: at, services: [], warmingUp: junk }).warmingUp, false, String(junk))
+    }
+  })
+  test('a malformed body is not warming up either', () => {
+    assert.equal(computeFreshness(null).warmingUp, false)
   })
 })

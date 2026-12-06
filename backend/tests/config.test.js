@@ -181,3 +181,25 @@ describe('isLoopbackHost', () => {
     for (const host of ['0.0.0.0', '::', '192.168.1.5', '10.0.0.1', 'example.com', '127.evil.com']) assert.equal(isLoopbackHost(host), false, host)
   })
 })
+
+describe('STUCK_AFTER_MINUTES', () => {
+  test('defaults to 60 minutes', () => {
+    assert.equal(loadConfig({}).stuckAfterMs, 60 * 60_000)
+    assert.equal(loadConfig({ STUCK_AFTER_MINUTES: '' }).stuckAfterMs, 60 * 60_000)
+  })
+
+  test('is read in minutes and held in milliseconds', () => {
+    assert.equal(loadConfig({ STUCK_AFTER_MINUTES: '15' }).stuckAfterMs, 15 * 60_000)
+  })
+
+  test('accepts the bounds, 5 minutes to 7 days', () => {
+    assert.equal(loadConfig({ STUCK_AFTER_MINUTES: '5' }).stuckAfterMs, 5 * 60_000)
+    assert.equal(loadConfig({ STUCK_AFTER_MINUTES: '10080' }).stuckAfterMs, 10_080 * 60_000)
+  })
+
+  test('rejects anything else, naming the setting', () => {
+    for (const bad of ['4', '10081', '0', '-5', '1.5', 'soon']) {
+      assert.throws(() => loadConfig({ STUCK_AFTER_MINUTES: bad }), /STUCK_AFTER_MINUTES/, bad)
+    }
+  })
+})

@@ -12,6 +12,14 @@ export const MIN_POLL_MS = 5_000
 /** Ceiling: a backend that refreshes daily must not leave the browser blind for a day. */
 export const MAX_POLL_MS = 5 * 60_000
 
+/**
+ * While the backend is warming up (its first refresh has not finished) nothing on screen has a status
+ * yet, and the answer is seconds away. Waiting a whole refresh interval (5 minutes without a token)
+ * would leave "loading" on screen long after the data exists. This is below MIN_POLL_MS on purpose:
+ * it applies only until that first refresh, and each poll is a read of the backend's cache.
+ */
+export const WARMING_POLL_MS = 2_000
+
 function clamp(ms: number): number {
   return Math.min(MAX_POLL_MS, Math.max(MIN_POLL_MS, ms))
 }
@@ -21,8 +29,14 @@ function clamp(ms: number): number {
  *
  * @param advertisedMs  the backend's `refreshIntervalMs`; null/undefined/garbage when unknown
  * @param fallbackMs    used until the backend has said (the first request) or when it never does
+ * @param warmingUp     the backend has not finished its first refresh: ask again soon
  */
-export function pickPollInterval(advertisedMs: number | null | undefined, fallbackMs: number): number {
+export function pickPollInterval(
+  advertisedMs: number | null | undefined,
+  fallbackMs: number,
+  warmingUp = false
+): number {
+  if (warmingUp) return WARMING_POLL_MS
   const usable = typeof advertisedMs === 'number' && Number.isFinite(advertisedMs) && advertisedMs > 0
   return clamp(usable ? advertisedMs : fallbackMs)
 }

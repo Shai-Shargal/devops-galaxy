@@ -169,6 +169,54 @@
   opacity: 0.9;
 }
 
+/* ---- What the colour cannot say (see utils/planetState.ts) ----
+   Never colour alone: each of these is also in the accessible name, the tooltip and the detail panel.
+   Nothing here animates, so reduced motion needs no extra rule. */
+
+/* A small badge for: the last refresh failed (stale), an unfinished run that has gone on too long
+   (stuck), waiting for approval, and an upstream that could not be read (unreachable). */
+.planet-badge {
+  position: absolute;
+  top: -9px;
+  right: -10px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 1px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background-color: #0f1419;
+  border: 1px solid var(--status-color);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 11px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* No status yet because nobody has asked yet (warming up, or not checked): a still, dashed ring */
+.service-planet.state-warming .planet-circle {
+  opacity: 0.55;
+  box-shadow: none;
+  outline: 1px dashed rgba(148, 163, 184, 0.9);
+  outline-offset: 3px;
+}
+
+/* Asked, and the repository has no runs: a hollow dot rather than a solid one */
+.service-planet.state-no_runs .planet-circle {
+  background-color: transparent;
+  border: 2px solid var(--status-color);
+  box-sizing: border-box;
+  box-shadow: none;
+}
+
+/* Asked, and it could not be read: a dotted ring around the grey dot, and the badge */
+.service-planet.state-unreachable .planet-circle {
+  outline: 1px dotted rgba(248, 113, 113, 0.95);
+  outline-offset: 3px;
+}
+
 /* Status icon - hidden at small size */
 .planet-icon {
   display: none;

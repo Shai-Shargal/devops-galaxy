@@ -9,7 +9,7 @@ import { HttpError } from './errors.js'
 import { createServicesRouter } from './routes/services.js'
 import { createStaticFrontend } from './staticFrontend.js'
 
-export function createApp({ config, registry, aggregator, logger = console }) {
+export function createApp({ config, registry, aggregator, logger = console, now = Date.now }) {
   const app = express()
   app.disable('x-powered-by')
   // Cheap hardening for every response (page, assets, config and API alike)
@@ -49,7 +49,13 @@ export function createApp({ config, registry, aggregator, logger = console }) {
 
   app.use(
     '/api/services',
-    createServicesRouter({ registry, aggregator, refreshIntervalMs: config.refreshIntervalMs })
+    createServicesRouter({
+      registry,
+      aggregator,
+      refreshIntervalMs: config.refreshIntervalMs,
+      stuckAfterMs: config.stuckAfterMs,
+      now
+    })
   )
 
   if (config.staticDir) {

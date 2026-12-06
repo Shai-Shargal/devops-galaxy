@@ -14,11 +14,13 @@ import type {
   LatestRun,
   Pipeline,
   PipelineStage,
+  RunState,
   Service,
   ServiceStatus,
   StageName,
   StageStatus,
-  Stages
+  Stages,
+  UnknownReason
 } from '../types'
 // Explicit .ts extension: this module is run directly by Node's test runner, which cannot resolve extensionless imports
 import { thetaForSlot } from '../utils/spiralLayout.ts'
@@ -51,6 +53,9 @@ export interface ApiPipeline {
   triggeredAt: string | null
   completedAt: string | null
   totalDuration: number | null
+  runState?: RunState
+  activeForSeconds?: number
+  stuck?: boolean
 }
 
 export interface ApiService {
@@ -68,6 +73,7 @@ export interface ApiService {
   pipeline?: ApiPipeline | null
   stale?: boolean
   error?: string
+  unknownReason?: UnknownReason
 }
 
 /** The response did not have the shape this mapper expects. */
@@ -92,6 +98,16 @@ function requireString(record: Record<string, unknown>, field: string, where: st
   }
   return value
 }
+
+const RUN_STATES: readonly string[] = ['queued', 'running', 'waiting']
+const UNKNOWN_REASONS: readonly string[] = ['not_fetched', 'no_runs', 'error']
+
+// The response is untrusted: a value is carried through only when it is exactly what it should be, so a
+// bad one can never make a planet claim something (stuck, queued, unreachable) that nobody checked.
+const isRunState = (value: unknown): value is RunState => typeof value === 'string' && RUN_STATES.includes(value)
+const isUnknownReason = (value: unknown): value is UnknownReason =>
+  typeof value === 'string' && UNKNOWN_REASONS.includes(value)
+const isSeconds = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
 
 function toServiceStatus(status: unknown): ServiceStatus {
   return typeof status === 'string' && HEALTH_STATUSES.includes(status)
@@ -136,7 +152,10 @@ function mapPipeline(pipeline: ApiPipeline | null | undefined): Pipeline | null 
     triggeredAt: pipeline.triggeredAt ?? '',
     completedAt: pipeline.completedAt ?? null,
     duration: pipeline.totalDuration ?? null,
-    stages: mapStages(pipeline.stages)
+    stages: mapStages(pipeline.stages),
+    ...(isRunState(pipeline.runState) && { runState: pipeline.runState }),
+    ...(isSeconds(pipeline.activeForSeconds) && { activeForSeconds: pipeline.activeForSeconds }),
+    ...(typeof pipeline.stuck === 'boolean' && { stuck: pipeline.stuck })
   }
 
   const commit = pipeline.lastCommit
@@ -182,7 +201,9 @@ export function mapApiService(api: ApiService, index: number, layout: SlotLayout
     status: toServiceStatus(api.status),
     lastUpdate: api.lastUpdated ?? null,
     pipeline: mapPipeline(api.pipeline),
-    ...(api.error && { error: api.error })
+    ...(api.error && { error: api.error }),
+    ...(api.stale === true && { stale: true }),
+    ...(isUnknownReason(api.unknownReason) && { unknownReason: api.unknownReason })
   }
 }
 
@@ -214,7 +235,9 @@ export function computeFreshness(body: unknown): Freshness {
   return {
     dataAgeMs: ages.length > 0 ? Math.max(...ages) : null,
     serviceAgesMs,
-    refreshIntervalMs: typeof interval === 'number' && Number.isFinite(interval) && interval > 0 ? interval : null
+    refreshIntervalMs: typeof interval === 'number' && Number.isFinite(interval) && interval > 0 ? interval : null,
+    // Nothing has been fetched yet: "no data" means "not asked yet", not "asked and failed"
+    warmingUp: record.warmingUp === true
   }
 }
 

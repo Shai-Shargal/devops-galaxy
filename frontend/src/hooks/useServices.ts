@@ -120,7 +120,7 @@ export function useServices(): UseServicesReturn {
   // Follow the backend's own refresh interval once it has told us; until then (and if it never
   // does) use the repository's default. null means this data source is not polled at all.
   const pollIntervalMs = fallbackPollMs
-    ? pickPollInterval(freshness?.refreshIntervalMs, fallbackPollMs)
+    ? pickPollInterval(freshness?.refreshIntervalMs, fallbackPollMs, freshness?.warmingUp === true)
     : null
 
   // Initialize services from data layer

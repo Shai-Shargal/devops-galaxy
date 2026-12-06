@@ -144,7 +144,16 @@ export function createPipelineAggregator({
   function view(serviceId) {
     const entry = state.get(serviceId)
     if (!entry) {
-      return { fetched: false, status: 'unknown', pipeline: null, noPipeline: false, fetchedAt: null, error: null, stale: false }
+      return {
+        fetched: false,
+        status: 'unknown',
+        pipeline: null,
+        noPipeline: false,
+        fetchedAt: null,
+        error: null,
+        stale: false,
+        unknownReason: 'not_fetched'
+      }
     }
     return {
       fetched: true,
@@ -154,7 +163,10 @@ export function createPipelineAggregator({
       fetchedAt: entry.fetchedAt,
       error: entry.error,
       // Serving old data because the latest refresh failed
-      stale: Boolean(entry.error && entry.pipeline)
+      stale: Boolean(entry.error && entry.pipeline),
+      // Why there is no status, for a service that has none: grey alone cannot say "not asked yet",
+      // "the repository has no runs" and "the upstream failed" apart
+      unknownReason: entry.pipeline ? null : entry.noPipeline ? 'no_runs' : entry.error ? 'error' : null
     }
   }
 
@@ -210,6 +222,9 @@ export function createPipelineAggregator({
 
     /** Current view of one service's pipeline state. */
     view,
+
+    /** True until the first refresh has finished (the same moment health stops saying "starting"). */
+    warmingUp: () => lastRefreshAt === null,
 
     /** Operational status for the health endpoint: see healthSummary.js for what the status means. */
     health: () => ({

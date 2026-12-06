@@ -21,6 +21,29 @@ export function runStatus(run) {
 }
 
 /**
+ * What an unfinished run is doing. Orange alone cannot say whether it is working, queued behind a busy
+ * runner, or waiting for a person to approve it: the UI words those differently.
+ *   running   in_progress (and any status GitHub adds later: orange has always meant "in progress")
+ *   queued    queued, requested, pending
+ *   waiting   waiting (an environment's required reviewers, a deployment gate)
+ *   completed finished: its conclusion decides the colour
+ */
+export function runState(run) {
+  switch (run.status) {
+    case 'completed':
+      return 'completed'
+    case 'queued':
+    case 'requested':
+    case 'pending':
+      return 'queued'
+    case 'waiting':
+      return 'waiting'
+    default:
+      return 'running'
+  }
+}
+
+/**
  * Whether a run reflects the health of the tracked branch itself. Excludes:
  *  - pull-request runs (event "pull_request", "pull_request_target", ...);
  *  - runs from forks. GitHub's `exclude_pull_requests` flag misses fork PRs,
@@ -153,6 +176,7 @@ export function normalizePipeline({ service, run, status, jobs, fetchedAt }) {
   return {
     serviceId: service.id,
     status,
+    runState: runState(run),
     stages: buildStages(jobs),
     jobs: summarizeJobs(jobs),
     // No author email on purpose: the API is unauthenticated, so anything here is public.

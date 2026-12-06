@@ -23,6 +23,14 @@ function parseInteger(name, raw, { min, max }) {
   return value
 }
 
+const DEFAULT_STUCK_AFTER_MINUTES = 60
+
+function parseStuckAfter(raw) {
+  if (raw === undefined || raw === '') return DEFAULT_STUCK_AFTER_MINUTES * 60_000
+  // 5 minutes to 7 days: shorter flags every ordinary build, longer is not "stuck" any more
+  return parseInteger('STUCK_AFTER_MINUTES', raw, { min: 5, max: 10_080 }) * 60_000
+}
+
 /** Split a comma-separated list, dropping blanks; use `fallback` when nothing is left. */
 function parseFileList(raw, fallback) {
   const files = (raw ?? '')
@@ -112,6 +120,8 @@ export function loadConfig(env = process.env, { readFile = (file) => readFileSyn
     dataSource: parseDataSource(env.DATA_SOURCE),
     githubApiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
     refreshIntervalMs,
+    // An unfinished run older than this is flagged "stuck" (settings are in minutes, held in ms)
+    stuckAfterMs: parseStuckAfter(env.STUCK_AFTER_MINUTES),
     // One or more services files (comma-separated), merged in order
     servicesFiles: parseFileList(env.SERVICES_FILE, DEFAULT_SERVICES_FILE),
     // Comma-separated list of browser origins allowed to call the API.

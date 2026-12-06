@@ -5,7 +5,7 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { pickPollInterval, MIN_POLL_MS, MAX_POLL_MS } from './pollInterval.ts'
+import { pickPollInterval, MIN_POLL_MS, MAX_POLL_MS, WARMING_POLL_MS } from './pollInterval.ts'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -78,5 +78,23 @@ describe('pickPollInterval: falls back when the backend says nothing usable', ()
   test('the fallback itself is bounded too', () => {
     assert.equal(pickPollInterval(null, 1), MIN_POLL_MS)
     assert.equal(pickPollInterval(null, 60 * MINUTE), MAX_POLL_MS)
+  })
+})
+
+describe('pickPollInterval: while the backend is warming up', () => {
+  test('asks again soon, whatever the backend refreshes at: the first answer arrives in seconds, not after a whole interval', () => {
+    for (const advertised of [10 * SECOND, 30 * SECOND, 5 * MINUTE, null, undefined]) {
+      assert.equal(pickPollInterval(advertised, FALLBACK, true), WARMING_POLL_MS, String(advertised))
+    }
+  })
+
+  test('that is faster than the normal floor, on purpose, and still not a hammer', () => {
+    assert.ok(WARMING_POLL_MS < MIN_POLL_MS)
+    assert.ok(WARMING_POLL_MS >= 1_000)
+  })
+
+  test('not warming up (or not said): exactly as before', () => {
+    assert.equal(pickPollInterval(45 * SECOND, FALLBACK, false), 45 * SECOND)
+    assert.equal(pickPollInterval(45 * SECOND, FALLBACK), 45 * SECOND)
   })
 })

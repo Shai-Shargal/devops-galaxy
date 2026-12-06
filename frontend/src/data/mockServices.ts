@@ -1,7 +1,8 @@
 /**
  * Mock Service Data - E-Commerce Microservices Architecture
  *
- * 6 core services representing a realistic microservices system.
+ * 6 core services representing a realistic microservices system, plus 3 that show what a planet
+ * says beyond its colour: a stale status, a run stuck in the queue, and a repository with no runs.
  *
  * Data structure is designed for future replacement with backend API (Level 2):
  * - Mock data (current)
@@ -270,6 +271,105 @@ export const MOCK_SERVICES: Service[] = [
         pushedAt: '2026-09-06T09:15:00Z'
       }
     }
+  },
+
+  {
+    id: 'search-service',
+    name: 'Search Service',
+    description: 'Product search (demo: its last refresh failed)',
+    team: 'Catalog Team',
+    repository: 'https://github.com/company/search-service',
+    dataSource: 'github',
+    position: {
+      theta: 9.0
+    },
+    dependencies: [],
+    status: 'red',
+    lastUpdate: '2026-09-06T09:40:00Z',
+    // The last refresh failed, so this is the last known status: the planet says so
+    stale: true,
+    error: 'GitHub API responded with 502',
+    pipeline: {
+      latestRun: {
+        number: 88,
+        branch: 'main',
+        status: 'failed',
+        triggeredBy: 'Ida Moore',
+        triggeredAt: '2026-09-06T09:20:00Z',
+        completedAt: '2026-09-06T09:35:00Z',
+        duration: 900,
+        stages: {
+          build: { status: 'passed', duration: 310 },
+          test: { status: 'failed', duration: 590 },
+          deploy: { status: 'skipped', duration: 0 }
+        }
+      },
+      lastCommit: {
+        hash: 'm3n4o5p6q7r8',
+        message: 'Rework ranking weights',
+        author: 'Ida Moore',
+        authorEmail: 'ida@company.com',
+        url: 'https://github.com/company/search-service/commit/m3n4o5',
+        pushedAt: '2026-09-06T08:00:00Z'
+      }
+    }
+  },
+
+  {
+    id: 'inventory-service',
+    name: 'Inventory Service',
+    description: 'Stock levels (demo: its run has been queued for days)',
+    team: 'Orders Team',
+    repository: 'https://github.com/company/inventory-service',
+    dataSource: 'github',
+    position: {
+      theta: 10.4
+    },
+    dependencies: [],
+    status: 'orange',
+    lastUpdate: '2026-09-06T10:36:00Z',
+    pipeline: {
+      latestRun: {
+        number: 301,
+        branch: 'main',
+        status: 'running',
+        triggeredBy: 'Kai Ross',
+        triggeredAt: '2026-09-03T10:00:00Z',
+        completedAt: null,
+        duration: null,
+        stages: {},
+        // Queued for 3 days: a runner is probably down. Orange alone would read as "in progress".
+        runState: 'queued',
+        activeForSeconds: 3 * 86400,
+        stuck: true
+      },
+      lastCommit: {
+        hash: 's9t0u1v2w3x4',
+        message: 'Batch stock updates',
+        author: 'Kai Ross',
+        authorEmail: 'kai@company.com',
+        url: 'https://github.com/company/inventory-service/commit/s9t0u1',
+        pushedAt: '2026-09-06T08:00:00Z'
+      }
+    }
+  },
+
+  {
+    id: 'reporting-service',
+    name: 'Reporting Service',
+    description: 'Reports (demo: no pipeline runs yet)',
+    team: 'Data Team',
+    repository: 'https://github.com/company/reporting-service',
+    dataSource: 'github',
+    position: {
+      theta: 11.8
+    },
+    dependencies: [],
+    status: 'unknown',
+    lastUpdate: '2026-09-06T10:36:00Z',
+    // The repository exists but has no usable workflow runs: hollow, not "unreachable"
+    unknownReason: 'no_runs',
+    pipeline: null
   }
 ]
 

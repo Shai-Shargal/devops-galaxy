@@ -53,7 +53,8 @@ describe('view before any refresh', () => {
       noPipeline: false,
       fetchedAt: null,
       error: null,
-      stale: false
+      stale: false,
+      unknownReason: 'not_fetched'
     })
   })
 })
@@ -709,5 +710,84 @@ describe('health', () => {
   test('upstream is empty when the adapters report no stats', () => {
     const { aggregator } = setup({ fetchPipeline: async () => null })
     assert.deepEqual(aggregator.health().upstream, {})
+  })
+})
+
+describe('why a service is unknown (unknownReason)', () => {
+  test('not_fetched before the first refresh', () => {
+    const { aggregator } = setup({ fetchPipeline: async () => pipelineFor(makeService()) })
+    assert.equal(aggregator.view('api').unknownReason, 'not_fetched')
+  })
+
+  test('no_runs when the repository has no usable runs', async () => {
+    const { aggregator } = setup({ fetchPipeline: async () => null })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.view('api').status, 'unknown')
+    assert.equal(aggregator.view('api').unknownReason, 'no_runs')
+  })
+
+  test('error when the upstream call failed and there is nothing earlier to show', async () => {
+    const { aggregator } = setup({
+      fetchPipeline: async () => {
+        throw new AdapterError('GitHub returned 404 for acme/api')
+      }
+    })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.view('api').unknownReason, 'error')
+  })
+
+  test('none once there is a status to show, even when it is stale', async () => {
+    let fail = false
+    const { aggregator } = setup({
+      fetchPipeline: async (service) => {
+        if (fail) throw new AdapterError('boom')
+        return pipelineFor(service)
+      }
+    })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.view('api').unknownReason, null)
+    fail = true
+    await aggregator.refreshAll()
+    assert.equal(aggregator.view('api').stale, true)
+    assert.equal(aggregator.view('api').unknownReason, null)
+  })
+
+  test('a service held back by a pause before it was ever fetched is error, with the pause as its message', async () => {
+    const { aggregator } = setup({
+      services: [makeService({ id: 'a' }), makeService({ id: 'b' })],
+      concurrency: 1,
+      fetchPipeline: async () => {
+        throw new RateLimitError('GitHub rate limit reached', new Date('2026-09-04T11:00:00Z'))
+      }
+    })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.view('b').unknownReason, 'error')
+    assert.match(aggregator.view('b').error.message, /paused/i)
+  })
+})
+
+describe('warmingUp', () => {
+  test('is true until the first refresh has finished, then false', async () => {
+    const { aggregator } = setup({ fetchPipeline: async (service) => pipelineFor(service) })
+    assert.equal(aggregator.warmingUp(), true)
+    await aggregator.refreshAll()
+    assert.equal(aggregator.warmingUp(), false)
+  })
+
+  test('a first refresh in which everything failed is still the end of warming up: the failures are the answer', async () => {
+    const { aggregator } = setup({
+      fetchPipeline: async () => {
+        throw new AdapterError('down')
+      }
+    })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.warmingUp(), false)
+  })
+
+  test('agrees with the health status "starting"', async () => {
+    const { aggregator } = setup({ fetchPipeline: async (service) => pipelineFor(service) })
+    assert.equal(aggregator.health().status === 'starting', aggregator.warmingUp())
+    await aggregator.refreshAll()
+    assert.equal(aggregator.health().status === 'starting', aggregator.warmingUp())
   })
 })

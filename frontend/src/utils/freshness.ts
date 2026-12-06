@@ -24,6 +24,11 @@ export interface Freshness {
    * Services that were never fetched have no entry. Lets the UI single out the stale ones.
    */
   serviceAgesMs?: Record<string, number>
+  /**
+   * The backend has not finished its first refresh, so no service has data yet. Tells "still
+   * loading" apart from "asked, and every request failed" (both have no age).
+   */
+  warmingUp?: boolean
 }
 
 const SECOND = 1000
@@ -89,6 +94,8 @@ export interface FreshnessDisplay {
 export function describeFreshness(freshness: Freshness | null, msSinceReceived: number): FreshnessDisplay | null {
   if (freshness === null) return null
   const age = currentAge(freshness, msSinceReceived)
-  if (age === null) return { text: 'Waiting for first update', overdue: false }
+  if (age === null) {
+    return { text: freshness.warmingUp ? 'Loading status…' : 'No status received yet', overdue: false }
+  }
   return { text: `Updated ${formatAge(age)}`, overdue: isOverdue(age, freshness.refreshIntervalMs) }
 }

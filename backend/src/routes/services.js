@@ -14,8 +14,17 @@
 
 import { Router } from 'express'
 import { HttpError } from '../errors.js'
+import { withActivity } from '../services/stuckRuns.js'
 
-export function createServicesRouter({ registry, aggregator, refreshIntervalMs = null }) {
+const DEFAULT_STUCK_AFTER_MS = 60 * 60_000
+
+export function createServicesRouter({
+  registry,
+  aggregator,
+  refreshIntervalMs = null,
+  stuckAfterMs = DEFAULT_STUCK_AFTER_MS,
+  now = Date.now
+}) {
   const router = Router()
 
   function requireService(id) {
@@ -23,6 +32,9 @@ export function createServicesRouter({ registry, aggregator, refreshIntervalMs =
     if (!service) throw new HttpError(404, 'Service not found', { serviceId: id })
     return service
   }
+
+  /** The cached pipeline, with how long an unfinished run has been going and whether that is too long. */
+  const pipelineOf = (view) => withActivity(view.pipeline, now(), stuckAfterMs, { stale: view.stale })
 
   router.get('/', (req, res) => {
     // ?include=pipeline[,...] — one request instead of one per service
@@ -44,15 +56,23 @@ export function createServicesRouter({ registry, aggregator, refreshIntervalMs =
         status: view.status,
         lastUpdated: view.fetchedAt,
         lastCommit: commit ? { hash: commit.hash, message: commit.message } : null,
-        ...(includePipeline && { pipeline: view.pipeline }),
+        ...(includePipeline && { pipeline: pipelineOf(view) }),
         ...(view.stale && { stale: true }),
-        ...(view.error && { error: view.error.message })
+        ...(view.error && { error: view.error.message }),
+        ...(view.unknownReason && { unknownReason: view.unknownReason })
       }
     })
     // `timestamp` is the server's clock; `refreshIntervalMs` is how often the data is meant to be
     // refreshed. Together with each service's `lastUpdated` they let a client work out how old
     // the data is, and whether it is overdue, without trusting its own clock.
-    res.json({ services, count: services.length, timestamp: new Date().toISOString(), refreshIntervalMs })
+    res.json({
+      services,
+      count: services.length,
+      timestamp: new Date().toISOString(),
+      refreshIntervalMs,
+      // Nothing has been fetched yet: every planet is grey for lack of an answer, not because of one
+      warmingUp: aggregator.warmingUp()
+    })
   })
 
   router.get('/:id', (req, res) => {
@@ -80,7 +100,7 @@ export function createServicesRouter({ registry, aggregator, refreshIntervalMs =
 
     if (view.pipeline) {
       return res.json({
-        pipeline: view.pipeline,
+        pipeline: pipelineOf(view),
         ...(view.stale && { stale: true, error: view.error.message })
       })
     }

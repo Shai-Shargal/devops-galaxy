@@ -11,6 +11,7 @@
 import React, { FC, CSSProperties } from 'react'
 import type { Service } from '../../types'
 import { buttonKeyAction } from '../../utils/keyboard'
+import type { PlanetKind, PlanetState } from '../../utils/planetState'
 
 /**
  * Status to color mapping
@@ -22,6 +23,18 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 /**
+ * A small badge on the planet for the states its colour cannot say. Decorative (aria-hidden): the
+ * words are in the accessible name, the tooltip and the detail panel. The text-presentation
+ * selector (U+FE0E) keeps a platform from swapping the glyph for a colour emoji.
+ */
+const BADGES: Partial<Record<PlanetKind, string>> = {
+  stale: '\u21BB', // the last refresh failed
+  stuck: '\u23F1\uFE0E', // an unfinished run that has gone on too long
+  waiting: '\u23F8\uFE0E', // waiting for approval
+  unreachable: '\u2715' // the upstream could not be read
+}
+
+/**
  * Props for ServicePlanet component
  */
 interface ServicePlanetProps {
@@ -29,6 +42,8 @@ interface ServicePlanetProps {
   isSelected: boolean
   /** Its data is older than expected: drawn dimmed, and said so in words */
   overdue: boolean
+  /** What it says beyond its colour: not asked yet, no runs, unreachable, stale, stuck, waiting for approval */
+  state: PlanetState
   /** The one planet Tab lands on; the others are reached with the arrow keys (see utils/roving.ts) */
   isTabStop: boolean
   onSelect: (serviceId: string) => void
@@ -42,8 +57,12 @@ interface ServicePlanetProps {
  *
  * Renders a small colored dot representing a service with status indication
  */
-const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, isTabStop, onSelect, onFocusPlanet, planetRef }) => {
+const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, state, isTabStop, onSelect, onFocusPlanet, planetRef }) => {
   const statusColor = STATUS_COLORS[service.status] || '#64748b'
+
+  const badge = BADGES[state.kind]
+  const overdueTitle = 'This status is out of date: refreshing from the CI system may have stopped working'
+  const title = [state.detail, overdue ? overdueTitle : ''].filter(Boolean).join(' ') || undefined
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
     e.stopPropagation()
@@ -88,7 +107,7 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, i
   return (
     <div
       ref={planetRef}
-      className={`service-planet ${service.status} ${isSelected ? 'selected' : ''} ${overdue ? 'overdue' : ''}`}
+      className={`service-planet ${service.status} state-${state.kind} ${isSelected ? 'selected' : ''} ${overdue ? 'overdue' : ''}`}
       style={styles}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
@@ -99,12 +118,17 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, i
       role="button"
       tabIndex={isTabStop ? 0 : -1}
       data-service-id={service.id}
-      aria-label={`${service.name} - Status: ${service.status}${overdue ? ' (data overdue)' : ''}`}
-      title={overdue ? 'This status is out of date: refreshing from the CI system may have stopped working' : undefined}
+      aria-label={`${service.name} - Status: ${service.status}${state.label ? `, ${state.label}` : ''}${overdue ? ' (data overdue)' : ''}`}
+      title={title}
     >
       <div className="planet-glow" />
       <div className="planet-circle" />
       <div className="planet-icon" />
+      {badge && (
+        <div className="planet-badge" aria-hidden="true">
+          {badge}
+        </div>
+      )}
       <div className="planet-label">{service.name}</div>
     </div>
   )

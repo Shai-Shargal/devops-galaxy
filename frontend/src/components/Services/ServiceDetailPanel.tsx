@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState, FC, Dispatch, KeyboardEvent, SetStateAction } from 'react'
 import { getUserMessage } from '../../errors'
+import type { PlanetState } from '../../utils/planetState'
 import type {
   Service,
   ServiceStatus,
@@ -76,6 +77,8 @@ interface ServiceDetailPanelProps {
   readOnly: boolean
   /** This service's data is older than expected */
   overdue: boolean
+  /** What this service says beyond its colour (see utils/planetState.ts) */
+  state: PlanetState
   onClose: () => void
   onUpdateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
 }
@@ -91,6 +94,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
   dependents,
   readOnly,
   overdue,
+  state,
   onClose,
   onUpdateService
 }) => {
@@ -232,7 +236,12 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
             <span className="label">Status:</span>
             <span className="value">{statusText}</span>
           </div>
-          {service.error && (
+          {state.detail && (
+            <div className={`detail-warning detail-state-${state.kind}`} role="status">
+              {state.detail}
+            </div>
+          )}
+          {!state.detail && service.error && (
             <div className="detail-warning" role="status">
               {service.pipeline ? 'Data may be out of date: ' : 'No pipeline data: '}
               {service.error}

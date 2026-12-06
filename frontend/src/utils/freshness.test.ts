@@ -82,9 +82,27 @@ describe('describeFreshness', () => {
     assert.equal(describeFreshness(null, 0), null)
   })
 
-  test('says it is waiting when no service has been fetched yet', () => {
+  test('says the status is loading while the backend is still warming up', () => {
+    assert.deepEqual(describeFreshness({ dataAgeMs: null, refreshIntervalMs: 30_000, warmingUp: true }, 0), {
+      text: 'Loading status…',
+      overdue: false
+    })
+  })
+
+  test('after warming up, "no service has data" is not "loading": every refresh failed, and it says so', () => {
+    assert.deepEqual(describeFreshness({ dataAgeMs: null, refreshIntervalMs: 30_000, warmingUp: false }, 0), {
+      text: 'No status received yet',
+      overdue: false
+    })
     assert.deepEqual(describeFreshness({ dataAgeMs: null, refreshIntervalMs: 30_000 }, 0), {
-      text: 'Waiting for first update',
+      text: 'No status received yet',
+      overdue: false
+    })
+  })
+
+  test('warming up with an age already known shows the age (the flag only matters when there is none)', () => {
+    assert.deepEqual(describeFreshness({ dataAgeMs: 3_000, refreshIntervalMs: 30_000, warmingUp: true }, 0), {
+      text: 'Updated just now',
       overdue: false
     })
   })

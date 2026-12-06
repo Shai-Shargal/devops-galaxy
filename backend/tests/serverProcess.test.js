@@ -38,17 +38,21 @@ before(async () => {
   writeFileSync(path.join(dist, 'assets', 'app-1a2b3c.js'), 'console.log(1)')
   tokenFile = path.join(tmp, 'github_token')
   writeFileSync(tokenFile, `${TOKEN}\n`, { mode: 0o600 })
-  const state = { tokenValid: true, requests: 0, lastAuth: null }
+  const state = { tokenValid: true, requests: 0, lastAuth: null, run: null, delayMs: 0 }
   state.server = http.createServer((req, res) => {
     state.requests += 1
     if (req.headers.authorization) state.lastAuth = req.headers.authorization
     const send = (status, body) => {
-      res.writeHead(status, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(body))
+      const write = () => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(body))
+      }
+      if (state.delayMs > 0) setTimeout(write, state.delayMs)
+      else write()
     }
     if (req.headers.authorization && !state.tokenValid) return send(401, { message: 'Bad credentials' })
     if (req.url.includes('/jobs')) return send(200, { jobs: [makeJob({ name: 'Build' })] })
-    send(200, { workflow_runs: [makeRun({ head_repository: { full_name: 'acme/api' } })] })
+    send(200, { workflow_runs: [state.run ?? makeRun({ head_repository: { full_name: 'acme/api' } })] })
   })
   await new Promise((resolve) => state.server.listen(0, '127.0.0.1', resolve))
   state.url = `http://127.0.0.1:${state.server.address().port}`
@@ -298,5 +302,81 @@ describe('the token from a file (Docker secrets)', () => {
     assert.notEqual(code, 0)
     assert.match(output, /GITHUB_TOKEN_FILE/)
     assert.ok(!output.includes(TOKEN), 'not even the (unused) environment token is echoed')
+  })
+})
+
+describe('what the list tells the browser about warming up and stuck runs (the real process)', () => {
+  const listOf = async (backend) =>
+    (await fetch(`http://127.0.0.1:${backend.port}/api/services?include=pipeline`)).json()
+
+  test('says warmingUp until the first refresh has finished, then stops', async () => {
+    fake.delayMs = 700
+    const backend = await startBackend()
+    try {
+      const early = await listOf(backend)
+      assert.equal(early.warmingUp, true)
+      assert.equal(early.services[0].unknownReason, 'not_fetched')
+      const late = await until(async () => {
+        const body = await listOf(backend)
+        return body.warmingUp === false && body
+      }, 'the first refresh to finish')
+      assert.equal(late.services[0].status, 'green')
+      assert.equal('unknownReason' in late.services[0], false)
+    } finally {
+      fake.delayMs = 0
+      await backend.stop()
+    }
+  })
+
+  test('STUCK_AFTER_MINUTES decides when a queued run is stuck', async () => {
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString()
+    fake.run = makeRun({
+      status: 'queued',
+      conclusion: null,
+      run_started_at: tenMinutesAgo,
+      created_at: tenMinutesAgo,
+      head_repository: { full_name: 'acme/api' }
+    })
+    const strict = await startBackend({ STUCK_AFTER_MINUTES: '5' })
+    const lenient = await startBackend()
+    try {
+      const stuck = await until(async () => {
+        const body = await listOf(strict)
+        return body.services[0].pipeline && body
+      }, 'a pipeline from the strict backend')
+      const p = stuck.services[0].pipeline
+      assert.equal(p.runState, 'queued')
+      assert.equal(p.stuck, true)
+      assert.ok(p.activeForSeconds >= 600 && p.activeForSeconds < 700, `activeForSeconds ${p.activeForSeconds}`)
+
+      const calm = await until(async () => {
+        const body = await listOf(lenient)
+        return body.services[0].pipeline && body
+      }, 'a pipeline from the default backend')
+      assert.equal(calm.services[0].pipeline.stuck, false, 'ten minutes is well inside the 60-minute default')
+    } finally {
+      fake.run = null
+      await strict.stop()
+      await lenient.stop()
+    }
+  })
+
+  test('a bad STUCK_AFTER_MINUTES stops the server with a message that names it', async () => {
+    const port = await freePort()
+    const child = spawn(process.execPath, ['src/server.js'], {
+      cwd: BACKEND,
+      env: { PATH: process.env.PATH, PORT: String(port), SERVICES_FILE: servicesFile, STUCK_AFTER_MINUTES: '2' }
+    })
+    let output = ''
+    child.stderr.on('data', (d) => (output += d))
+    // A server that wrongly STARTS never exits: fail after a few seconds, and do not leave it running
+    const code = await Promise.race([
+      new Promise((resolve) => child.once('exit', resolve)),
+      new Promise((resolve) => setTimeout(() => resolve('still running'), 5000))
+    ])
+    child.kill('SIGKILL')
+    assert.notEqual(code, 'still running', 'the server started with STUCK_AFTER_MINUTES=2')
+    assert.notEqual(code, 0)
+    assert.match(output, /STUCK_AFTER_MINUTES/)
   })
 })

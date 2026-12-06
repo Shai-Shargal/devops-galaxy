@@ -18,6 +18,18 @@ export type HealthStatus = 'green' | 'orange' | 'red'
 export type ServiceStatus = HealthStatus | 'unknown'
 
 /**
+ * What an unfinished run is doing. Orange alone cannot say whether it is working, queued behind a
+ * busy runner or waiting for a person to approve it.
+ */
+export type RunState = 'queued' | 'running' | 'waiting'
+
+/**
+ * Why a service has no status: it has not been asked yet, its repository has no runs, or the
+ * upstream call failed. All three look the same (grey) unless something says which.
+ */
+export type UnknownReason = 'not_fetched' | 'no_runs' | 'error'
+
+/**
  * Pipeline Stage Status - represents the status of individual build stages
  */
 export type StageStatus = 'passed' | 'failed' | 'running' | 'skipped'
@@ -66,6 +78,12 @@ export interface LatestRun {
   completedAt: string | null
   duration: number | null
   stages: Stages
+  /** Only for a run that has not finished (real data) */
+  runState?: RunState
+  /** How long the unfinished run has been going, on the server's clock */
+  activeForSeconds?: number
+  /** The unfinished run has gone on longer than the backend's STUCK_AFTER_MINUTES */
+  stuck?: boolean
 }
 
 /**
@@ -104,6 +122,10 @@ export interface Service {
   lastUpdate: string | null  // null: never fetched successfully
   pipeline: Pipeline | null  // null: no pipeline data (see `error` or status 'unknown')
   error?: string  // why data is missing or out of date (e.g. upstream failure)
+  /** The last refresh failed, so `status` and `pipeline` are the last known ones (real data) */
+  stale?: boolean
+  /** Why `status` is 'unknown' (real data) */
+  unknownReason?: UnknownReason
 }
 
 /**

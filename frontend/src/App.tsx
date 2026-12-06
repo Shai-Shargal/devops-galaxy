@@ -37,6 +37,8 @@ const App: FC = () => {
   } = useServices()
   const stats = useServiceStats(services)
   const overdueIds = useOverdueServices(freshness)
+  // The backend has not finished its first refresh: no planet has a status yet, which is not the same as "unknown"
+  const warmingUp = freshness?.warmingUp === true
   const atServiceLimit = services.length >= SPIRAL_CONFIG.MAX_SERVICES
   const [isAddServiceModalOpen, setIsAddServiceModalOpen] = useState<boolean>(false)
 
@@ -63,18 +65,18 @@ const App: FC = () => {
             <>
               <div className="header-stats">
                 <div className="stat-item green">
-                  <span className="stat-count">{stats.healthy}</span>
+                  <span className="stat-count">{warmingUp ? '–' : stats.healthy}</span>
                   <span className="stat-label">Healthy</span>
                 </div>
                 <div className="stat-item orange">
-                  <span className="stat-count">{stats.running}</span>
+                  <span className="stat-count">{warmingUp ? '–' : stats.running}</span>
                   <span className="stat-label">Running</span>
                 </div>
                 <div className="stat-item red">
-                  <span className="stat-count">{stats.failed}</span>
+                  <span className="stat-count">{warmingUp ? '–' : stats.failed}</span>
                   <span className="stat-label">Failed</span>
                 </div>
-                {stats.unknown > 0 && (
+                {!warmingUp && stats.unknown > 0 && (
                   <div className="stat-item unknown">
                     <span className="stat-count">{stats.unknown}</span>
                     <span className="stat-label">Unknown</span>
@@ -128,6 +130,7 @@ const App: FC = () => {
             selectedService={selectedService}
             readOnly={readOnly}
             overdueIds={overdueIds}
+            warmingUp={warmingUp}
             selectService={selectService}
             clearSelection={clearSelection}
             updateService={updateService}

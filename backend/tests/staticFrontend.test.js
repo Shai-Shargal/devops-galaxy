@@ -19,7 +19,8 @@ let dist
 const servers = []
 
 const aggregator = {
-  view: () => ({ fetched: false, status: 'unknown', pipeline: null, noPipeline: false, fetchedAt: null, error: null, stale: false }),
+  view: () => ({ fetched: false, status: 'unknown', pipeline: null, noPipeline: false, fetchedAt: null, error: null, stale: false, unknownReason: 'not_fetched' }),
+  warmingUp: () => true,
   health: () => ({ status: 'ok', reasons: [], counts: {}, auth: { rejected: false }, upstream: {} })
 }
 

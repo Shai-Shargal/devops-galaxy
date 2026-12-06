@@ -15,6 +15,7 @@ import type { Service } from '../../types'
 import { useAnimation } from '../../hooks/useAnimation'
 import ServicePlanet from './ServicePlanet'
 import ServiceDetailPanel from './ServiceDetailPanel'
+import { planetStateFor } from '../../utils/planetState'
 import DependencyLines, { type RenderedEdge } from './DependencyLines'
 import { buildDependencyEdges, type DependencyEdge } from '../../utils/dependencyEdges'
 import { rovingKeyAction, pickTabStop } from '../../utils/roving'
@@ -29,6 +30,8 @@ interface ServicesProps {
   readOnly: boolean
   /** Ids of services whose data is overdue */
   overdueIds: ReadonlySet<string>
+  /** The backend has not finished its first refresh: planets without a status are loading, not unknown */
+  warmingUp: boolean
   selectService: (serviceId: string) => void
   clearSelection: () => void
   updateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
@@ -47,6 +50,7 @@ const Services: FC<ServicesProps> = ({
   selectedService,
   readOnly,
   overdueIds,
+  warmingUp,
   selectService,
   clearSelection,
   updateService,
@@ -209,6 +213,7 @@ const Services: FC<ServicesProps> = ({
           service={service}
           isSelected={selectedService?.id === service.id}
           overdue={overdueIds.has(service.id)}
+          state={planetStateFor(service, { warmingUp, overdue: overdueIds.has(service.id) })}
           isTabStop={service.id === tabStopId}
           onFocusPlanet={setLastFocusedId}
           onSelect={selectService}
@@ -224,6 +229,7 @@ const Services: FC<ServicesProps> = ({
           dependents={selectedDependents}
           readOnly={readOnly}
           overdue={selectedService ? overdueIds.has(selectedService.id) : false}
+          state={planetStateFor(selectedService, { warmingUp, overdue: overdueIds.has(selectedService.id) })}
           onClose={closeSelected}
           onUpdateService={updateService}
         />

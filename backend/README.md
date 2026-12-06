@@ -33,6 +33,7 @@ curl localhost:3000/api/services/vite/pipeline
 | `GITHUB_TOKEN` | _unset_ | Optional for public repos, required for private ones. Read-only access is enough. |
 | `GITHUB_TOKEN_FILE` | _unset_ | A file holding just the token (a Docker secret: `/run/secrets/github_token`). Wins over `GITHUB_TOKEN`, keeps the token out of the process environment (where `docker inspect` shows it), and stops the start if the file is missing, empty or holds more than the token. The log says which source was used, never the token. |
 | `REFRESH_INTERVAL` | `30000` with a token, `300000` without | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
+| `STUCK_AFTER_MINUTES` | `60` | A queued, waiting or running run older than this is reported as `stuck` (5 to 10080). One value for every service: a legitimately long pipeline needs a larger one. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API. |
 | `SERVICES_FILE` | `data/services.json` | The service registry file, or several separated by commas (merged in order; see "Private repositories"). |
 | `GITHUB_API_URL` | `https://api.github.com` | For GitHub Enterprise. |
@@ -106,6 +107,15 @@ health wins:
 | cancelled, skipped, neutral | ignored, look at the next older run |
 | no usable runs | `unknown` |
 
+An unfinished run also says what it is doing and for how long, because orange alone cannot tell "working"
+from "queued behind a dead runner" or "waiting for someone to approve it":
+
+| Field on `pipeline` | Meaning |
+|---------------------|---------|
+| `runState` | `running`, `queued` (queued, requested, pending) or `waiting` (an approval or deployment gate); `completed` for a finished run |
+| `activeForSeconds` | Only on an unfinished run: how long since it started, on the **server's** clock, worked out when the response is built |
+| `stuck` | Only on an unfinished run: `activeForSeconds` is past `STUCK_AFTER_MINUTES`. Never `true` for **stale** data: the last refresh failed, so the run may have finished since |
+
 Pull-request runs and runs from forks are ignored: a failing PR from an outside
 contributor must not turn your service red.
 
@@ -129,6 +139,11 @@ job is still listed under `jobs` so nothing is hidden.
 - Completed runs never change, so their jobs are fetched once and reused.
 - A service that has never been fetched successfully is listed with
   `status: "unknown"` and an `error`, rather than failing the whole list.
+- Grey is not one thing, so an `unknown` service says why in `unknownReason`: `not_fetched` (nobody has asked
+  yet), `no_runs` (the repository has no usable runs) or `error` (the upstream call failed; see `error`). A
+  service with a status, even a stale one, has none.
+- `warmingUp: true` on the list means the first refresh has not finished (the same moment `/api/health` stops
+  saying `starting`). Every planet is then grey for lack of an answer, not because of one.
 - Commit author **email addresses are not served**: the API is unauthenticated, so anything in a response
   is public. The author's name is.
 
@@ -218,7 +233,7 @@ and a changed run list always comes back as a normal 200, so a 304 can never hid
 Implemented (details in [`docs/06-api-design.md`](../docs/06-api-design.md)):
 
 - `GET /api/health`, `GET /api/health/live`, `GET /api/health/ready` (see "Is it healthy?")
-- `GET /api/services` (also returns the server's `timestamp` and `refreshIntervalMs`, so a client can tell how old each service's `lastUpdated` is and whether a refresh is overdue; add `?include=pipeline` to embed each service's pipeline: one request instead of one per service; every item also lists `dependsOn`)
+- `GET /api/services` (also returns `warmingUp`, the server's `timestamp` and `refreshIntervalMs`, so a client can tell how old each service's `lastUpdated` is and whether a refresh is overdue; add `?include=pipeline` to embed each service's pipeline: one request instead of one per service; every item also lists `dependsOn`)
 - `GET /api/services/:id`
 - `GET /api/services/:id/pipeline`
 

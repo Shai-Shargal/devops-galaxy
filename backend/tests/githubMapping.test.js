@@ -2,6 +2,7 @@ import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   runStatus,
+  runState,
   pickRun,
   isTrackedBranchRun,
   stageForJob,
@@ -236,5 +237,40 @@ describe('normalizePipeline', () => {
   test('falls back to the actor when there is no triggering actor', () => {
     const run = makeRun({ triggering_actor: undefined })
     assert.equal(normalizePipeline({ service, run, status: 'green', jobs: [], fetchedAt }).triggeredBy, 'alice')
+  })
+})
+
+describe('runState', () => {
+  // Orange alone cannot say whether a run is working, queued behind a busy runner or waiting for a person
+  const cases = [
+    [{ status: 'in_progress' }, 'running'],
+    [{ status: 'queued' }, 'queued'],
+    [{ status: 'requested' }, 'queued'],
+    [{ status: 'pending' }, 'queued'],
+    [{ status: 'waiting' }, 'waiting'],
+    [{ status: 'completed', conclusion: 'success' }, 'completed'],
+    [{ status: 'completed', conclusion: 'failure' }, 'completed'],
+    // a status GitHub adds one day: still "orange = in progress", never a crash or a guess of "completed"
+    [{ status: 'something_new' }, 'running'],
+    [{}, 'running']
+  ]
+  for (const [run, expected] of cases) {
+    test(`${run.status ?? '(no status)'} -> ${expected}`, () => {
+      assert.equal(runState(run), expected)
+    })
+  }
+})
+
+describe('normalizePipeline runState', () => {
+  const service = makeService()
+  const fetchedAt = '2026-09-04T10:35:45Z'
+  for (const [status, expected] of [['in_progress', 'running'], ['queued', 'queued'], ['waiting', 'waiting']]) {
+    test(`a ${status} run is reported as "${expected}"`, () => {
+      const run = makeRun({ status, conclusion: null })
+      assert.equal(normalizePipeline({ service, run, status: 'orange', jobs: [], fetchedAt }).runState, expected)
+    })
+  }
+  test('a finished run is "completed"', () => {
+    assert.equal(normalizePipeline({ service, run: makeRun(), status: 'green', jobs: [], fetchedAt }).runState, 'completed')
   })
 })

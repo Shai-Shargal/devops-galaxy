@@ -48,7 +48,8 @@ let currentHealth = okHealth
 
 const aggregator = {
   view: (id) => views[id],
-  health: () => currentHealth
+  health: () => currentHealth,
+  warmingUp: () => false
 }
 
 let server
@@ -331,5 +332,121 @@ describe('cross-cutting behavior', () => {
     } finally {
       await new Promise((resolve) => s.close(resolve))
     }
+  })
+})
+
+// ---- liveness: warming up, why a service is unknown, and runs that go on too long ----
+
+describe('what the list says about warming up, unknown services and stuck runs', () => {
+  const NOW = Date.parse('2026-09-04T12:00:00Z')
+  const ago = (min) => new Date(NOW - min * 60_000).toISOString()
+  const activeRun = (id, runState, minutesAgo) => ({
+    serviceId: id, status: 'orange', runState, triggeredAt: ago(minutesAgo), stages: {}, lastCommit: { hash: 'h', message: 'm' }
+  })
+  const view = (extra) => ({
+    fetched: true, status: 'orange', noPipeline: false, fetchedAt: ago(0), error: null, stale: false, unknownReason: null, ...extra
+  })
+
+  const liveServices = ['quick', 'old', 'approval', 'old-stale', 'done', 'none', 'broken', 'new'].map((id) =>
+    makeService({ id, name: id })
+  )
+  const liveViews = {
+    quick: view({ pipeline: activeRun('quick', 'running', 10) }),
+    old: view({ pipeline: activeRun('old', 'queued', 90) }),
+    approval: view({ pipeline: activeRun('approval', 'waiting', 5) }),
+    'old-stale': view({ pipeline: activeRun('old-stale', 'running', 300), stale: true, error: { message: 'upstream down' } }),
+    done: view({ status: 'green', pipeline: { serviceId: 'done', status: 'green', runState: 'completed', triggeredAt: ago(500), lastCommit: { hash: 'h', message: 'm' } } }),
+    none: view({ status: 'unknown', pipeline: null, noPipeline: true, unknownReason: 'no_runs' }),
+    broken: view({ status: 'unknown', pipeline: null, fetchedAt: null, error: { message: 'GitHub returned 404' }, unknownReason: 'error' }),
+    new: { fetched: false, status: 'unknown', pipeline: null, noPipeline: false, fetchedAt: null, error: null, stale: false, unknownReason: 'not_fetched' }
+  }
+  let warming = false
+  const liveAggregator = { view: (id) => liveViews[id], health: () => okHealth, warmingUp: () => warming }
+
+  let liveServer
+  let liveBase
+  before(async () => {
+    const app = createApp({
+      config: { ...config, stuckAfterMs: 60 * 60_000 },
+      registry: createServiceRegistry(liveServices),
+      aggregator: liveAggregator,
+      logger: silentLogger,
+      now: () => NOW
+    })
+    liveServer = app.listen(0)
+    await new Promise((resolve) => liveServer.once('listening', resolve))
+    liveBase = `http://localhost:${liveServer.address().port}`
+  })
+  after(() => new Promise((resolve) => liveServer.close(resolve)))
+
+  const list = async (query = '?include=pipeline') => (await fetch(`${liveBase}/api/services${query}`)).json()
+  const byId = (body) => Object.fromEntries(body.services.map((s) => [s.id, s]))
+
+  test('warmingUp is true while the aggregator is warming up, false after', async () => {
+    warming = true
+    assert.equal((await list()).warmingUp, true)
+    warming = false
+    assert.equal((await list()).warmingUp, false)
+  })
+
+  test('says why a service is unknown, and says nothing for the others', async () => {
+    const s = byId(await list())
+    assert.equal(s.none.unknownReason, 'no_runs')
+    assert.equal(s.broken.unknownReason, 'error')
+    assert.equal(s.new.unknownReason, 'not_fetched')
+    for (const id of ['quick', 'old', 'approval', 'old-stale', 'done']) assert.equal('unknownReason' in s[id], false, id)
+  })
+
+  test('an active run reports its state and how long it has been going, and is stuck only past the limit', async () => {
+    const s = byId(await list())
+    assert.equal(s.quick.pipeline.runState, 'running')
+    assert.equal(s.quick.pipeline.activeForSeconds, 600)
+    assert.equal(s.quick.pipeline.stuck, false)
+    assert.equal(s.old.pipeline.runState, 'queued')
+    assert.equal(s.old.pipeline.activeForSeconds, 5400)
+    assert.equal(s.old.pipeline.stuck, true)
+    assert.equal(s.approval.pipeline.runState, 'waiting')
+    assert.equal(s.approval.pipeline.stuck, false)
+  })
+
+  test('stale data is never called stuck, though its age is reported', async () => {
+    const s = byId(await list())
+    assert.equal(s['old-stale'].stale, true)
+    assert.equal(s['old-stale'].pipeline.stuck, false)
+    assert.equal(s['old-stale'].pipeline.activeForSeconds, 18_000)
+  })
+
+  test('a finished run carries no activity fields', async () => {
+    const { pipeline } = byId(await list()).done
+    assert.equal('stuck' in pipeline, false)
+    assert.equal('activeForSeconds' in pipeline, false)
+  })
+
+  test('the cached pipeline itself is not changed by serving it', async () => {
+    await list()
+    assert.equal('stuck' in liveViews.old.pipeline, false)
+  })
+
+  test('GET /:id/pipeline reports the same activity fields', async () => {
+    const res = await fetch(`${liveBase}/api/services/old/pipeline`)
+    const { pipeline } = await res.json()
+    assert.equal(pipeline.stuck, true)
+    assert.equal(pipeline.activeForSeconds, 5400)
+  })
+
+  test('the limit comes from the config (stuckAfterMs), with 60 minutes when it is not set', async () => {
+    const make = async (cfg) => {
+      const app = createApp({ config: cfg, registry: createServiceRegistry(liveServices), aggregator: liveAggregator, logger: silentLogger, now: () => NOW })
+      const srv = app.listen(0)
+      await new Promise((resolve) => srv.once('listening', resolve))
+      const body = await (await fetch(`http://localhost:${srv.address().port}/api/services?include=pipeline`)).json()
+      await new Promise((resolve) => srv.close(resolve))
+      return byId(body)
+    }
+    const strict = await make({ ...config, stuckAfterMs: 5 * 60_000 })
+    assert.equal(strict.quick.pipeline.stuck, true, '10 minutes is past a 5-minute limit')
+    const unset = await make({ ...config })
+    assert.equal(unset.quick.pipeline.stuck, false)
+    assert.equal(unset.old.pipeline.stuck, true, 'the default is 60 minutes: 90 is past it')
   })
 })

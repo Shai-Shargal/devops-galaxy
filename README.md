@@ -142,6 +142,7 @@ devops-galaxy/
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
 - Detail panel: pipeline stages with durations, last commit, dependencies in both directions
 - Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, token-expiry handling, and an "unknown" state
+- A planet says more than its colour, and never by colour alone (a small badge, plus the words in its accessible name, tooltip and detail panel): **loading** while the backend is warming up (the header says "Loading status…" and the counters show "–" instead of zeros), **no runs yet** (a hollow dot), **unreachable** (the upstream failed and there is nothing earlier to show), **out of date** (the last refresh failed, so this is the last known status), **waiting for approval**, **queued**, and **stuck** (an unfinished run older than `STUCK_AFTER_MINUTES`, 60 by default: "queued for 3 days"). The demo data shows a stale, a stuck and a no-runs service
 - Operator health: `ok` / `degraded` / `down` with reasons, separate live and ready endpoints, one log line per change
 - The browser polls at the backend's `refreshIntervalMs` (bounded to 5 s – 5 min; 30 s until the backend has said)
 - Conditional requests to GitHub (`ETag`): with a token, a refresh where nothing changed costs nothing against the rate limit

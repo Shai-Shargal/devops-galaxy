@@ -107,8 +107,10 @@ describe('nextFreeTheta', () => {
 
   test('hand-placed planets block the nearest slot, so mock data does not collide with new services', () => {
     const handPlaced = MOCK_SERVICES.map((s) => s.position.theta)
-    assert.equal(handPlaced.length, 6)
-    assert.equal(nextFreeTheta(handPlaced, layout, 50), slot(6))
+    // Each hand-placed planet sits next to a slot of its own (slots 0-8 for the nine demo services),
+    // so the first free slot is the one after them all
+    assert.equal(handPlaced.length, 9)
+    assert.equal(nextFreeTheta(handPlaced, layout, 50), slot(9))
   })
 
   test('returns null when every slot is taken', () => {

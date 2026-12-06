@@ -64,7 +64,7 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
 - **Frontend** (`frontend/src`): UI -> `hooks/useServices` -> `services/serviceRepository` (mock or real, chosen in
   `services/index.ts`) -> `services/apiMapper` (validates the API response). Components never fetch directly.
 - **Pure, import-free modules are tested directly by Node** (no Vitest, no jsdom): `utils/spiralLayout.ts`,
-  `freshness.ts`, `keyboard.ts`, `roving.ts`, `edgeGeometry.ts`, `dependencyEdges.ts`, and `services/apiMapper.ts`. To keep
+  `planetState.ts`, `pollInterval.ts`, `freshness.ts`, `keyboard.ts`, `roving.ts`, `edgeGeometry.ts`, `dependencyEdges.ts`, and `services/apiMapper.ts`. To keep
   them runnable that way: only `import type` plus **explicit `.ts` extensions** for runtime imports; everything else
   in the app uses extensionless imports and the aliases in `vite.config.ts` / `tsconfig.json`. Put new logic in a
   pure module like these so it can be unit-tested; there are no component tests.
@@ -140,6 +140,22 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
 - **`GITHUB_TOKEN_FILE` wins over `GITHUB_TOKEN`** (Docker secrets). Errors name the setting and path, never content; the
   log says only the source. On Linux the mounted file must be readable by uid 1000 (not verified there; on Docker
   Desktop for Mac it works with mode 600).
+- **A planet says more than its colour** (`utils/planetState.ts`, pure): ONE function decides the `kind`
+  (`warming`, `no_runs`, `unreachable`, `stale`, `stuck`, `waiting`, `queued`, `unknown`, `normal`) and its words, and the
+  planet's aria-label and tooltip and the detail panel all read it, so they cannot disagree. Never colour alone: a badge
+  AND words. Precedence: nothing known (warming / reason) > stale > stuck > waiting > queued. `overdue` is a separate,
+  older signal (dimming) and is not a kind. New states need no new animation (dashed or hollow shapes), so the reduced
+  motion rule stays untouched.
+- **`stuck` is worked out when the response is built**, on the server's clock (`services/stuckRuns.js`), because a run keeps
+  getting older after it was fetched. It never mutates the cached pipeline (shared by every request) and is never
+  `true` for stale data (the run may have finished since). `STUCK_AFTER_MINUTES` (default 60, 5 to 10080) is global.
+- **Warming up is not unknown:** the list carries `warmingUp` (true until the first refresh finishes, same moment health
+  stops saying `starting`) and `unknownReason` (`not_fetched` / `no_runs` / `error`). While warming up the browser polls
+  every 2 s (`WARMING_POLL_MS`), not every refresh interval: measured, without that "Loading status…" was still up
+  51 s after load although the data existed after 5 s (it would be up to 5 min without a token).
+- Every value the frontend maps from the API (`stale`, `unknownReason`, `runState`, `activeForSeconds`, `stuck`,
+  `warmingUp`) is accepted only when exactly right and dropped otherwise (`apiMapper.ts`): a bad value must never make a
+  planet claim "stuck" or "unreachable".
 - **Nothing private in responses.** The API has no authentication, so no commit author email is served (name only), and
   `HOST` defaults to `127.0.0.1`. Binding wider is a decision (`HOST=0.0.0.0`) and the server warns when you do.
 
@@ -191,11 +207,12 @@ stages by those words.
 ## Known gaps / next steps
 
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
-- The UI does not yet show `stale` or the error reason on the planet itself (the API sends both; only the overdue dimming
-  and the detail panel show them), and it still treats `unknown` from an upstream error like "no runs".
-- A stuck pipeline (queued or running for days) still shows as plain orange; there is no "stuck" state.
+- `STUCK_AFTER_MINUTES` is one global value (no per-service override). Real GitHub `waiting` / `queued` values were only
+  checked against documented payload shapes and a fake, not against a real repository (the sample repos have no
+  approval gate).
+- The header's "N unknown" counts `no_runs` and `unreachable` planets together.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
-- The Docker CI job (`Test Docker image`) is new and has not run on GitHub yet; Linux is otherwise unverified (uid 1000 secret file).
+- The Docker CI job (`Test Docker image`) runs on GitHub (Linux) and passes; what is still unverified on Linux is the Docker-secrets token file being readable by uid 1000.
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
 - Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and
   `/api/refresh` from the design docs are not built.
