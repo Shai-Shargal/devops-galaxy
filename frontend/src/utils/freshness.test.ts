@@ -5,7 +5,7 @@
 
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { formatAge, formatInterval, isOverdue, currentAge, describeFreshness } from './freshness.ts'
+import { formatAge, formatInterval, isOverdue, currentAge, describeFreshness, overdueServiceIds } from './freshness.ts'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -117,3 +117,49 @@ describe('formatInterval', () => {
   })
 })
 
+
+describe('overdueServiceIds', () => {
+  const base = { dataAgeMs: 0, refreshIntervalMs: 30_000 }
+  // Overdue when older than 2 intervals + 10s grace = 70s for a 30s interval
+
+  test('nothing is overdue when the data source reports no freshness (mock mode)', () => {
+    assert.deepEqual(overdueServiceIds(null, 10 * MINUTE), [])
+  })
+
+  test('only the services whose own data is old are overdue, not all of them', () => {
+    const f = { ...base, serviceAgesMs: { fresh: 5_000, stale: 10 * MINUTE, alsoFresh: 20_000 } }
+    assert.deepEqual(overdueServiceIds(f, 0), ['stale'])
+  })
+
+  test('services become overdue as time passes since the data arrived', () => {
+    const f = { ...base, serviceAgesMs: { a: 1_000 } }
+    assert.deepEqual(overdueServiceIds(f, 0), [])
+    assert.deepEqual(overdueServiceIds(f, 60_000), [])
+    assert.deepEqual(overdueServiceIds(f, 2 * MINUTE), ['a'])
+  })
+
+  test('uses the same threshold as the header: exactly two intervals plus grace is not yet overdue', () => {
+    const limit = 2 * 30_000 + 10_000
+    assert.deepEqual(overdueServiceIds({ ...base, serviceAgesMs: { a: limit } }, 0), [])
+    assert.deepEqual(overdueServiceIds({ ...base, serviceAgesMs: { a: limit + 1 } }, 0), ['a'])
+  })
+
+  test('with an unknown refresh interval nothing is overdue, however old', () => {
+    const f = { dataAgeMs: 0, refreshIntervalMs: null, serviceAgesMs: { a: 10 * MINUTE } }
+    assert.deepEqual(overdueServiceIds(f, 0), [])
+  })
+
+  test('a snapshot without per-service ages (older shape) has nothing overdue', () => {
+    assert.deepEqual(overdueServiceIds({ dataAgeMs: 10 * MINUTE, refreshIntervalMs: 30_000 }, 0), [])
+  })
+
+  test('ids come back sorted, so callers can compare two results cheaply', () => {
+    const f = { ...base, serviceAgesMs: { b: 10 * MINUTE, c: 10 * MINUTE, a: 10 * MINUTE } }
+    assert.deepEqual(overdueServiceIds(f, 0), ['a', 'b', 'c'])
+  })
+
+  test('negative elapsed time (clock jitter) never makes data look younger', () => {
+    const f = { ...base, serviceAgesMs: { a: 80_000 } }
+    assert.deepEqual(overdueServiceIds(f, -60_000), ['a'])
+  })
+})

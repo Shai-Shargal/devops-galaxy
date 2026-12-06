@@ -139,6 +139,36 @@
   box-shadow: 0 0 20px var(--status-color), 0 0 30px rgba(255, 255, 255, 0.5);
 }
 
+/* Overdue: this planet's own data is older than expected (its refreshes have stopped keeping
+   up), so the colour it shows may no longer be true. Dimmed and desaturated, and a stale
+   "running" planet stops pulsing. Not colour alone: aria-label, tooltip and the detail panel
+   say so in words. Hover, selection and keyboard focus restore full strength so the planet
+   can still be read and inspected. The label is not dimmed. */
+.service-planet.overdue .planet-circle {
+  opacity: 0.4;
+  filter: grayscale(0.7);
+}
+
+.service-planet.overdue .planet-glow {
+  animation: none;
+  opacity: 0.08;
+}
+
+.service-planet.overdue:hover .planet-circle,
+.service-planet.overdue.selected .planet-circle,
+.service-planet.overdue:focus-visible .planet-circle {
+  opacity: 1;
+  filter: none;
+}
+
+.service-planet.overdue:hover .planet-glow {
+  opacity: 0.6;
+}
+
+.service-planet.overdue.selected .planet-glow {
+  opacity: 0.9;
+}
+
 /* Status icon - hidden at small size */
 .planet-icon {
   display: none;
@@ -525,6 +555,12 @@
 }
 
 /* Detail Footer */
+.detail-overdue {
+  display: block;
+  margin-top: 4px;
+  color: #fbbf24;
+}
+
 .detail-footer {
   padding-top: 12px;
   border-top: 1px solid #2d3748;

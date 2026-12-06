@@ -19,6 +19,11 @@ export interface Freshness {
   dataAgeMs: number | null
   /** How often the backend refreshes; null when it did not say */
   refreshIntervalMs: number | null
+  /**
+   * Each service's own data age (same server-clock measure as dataAgeMs), keyed by service id.
+   * Services that were never fetched have no entry. Lets the UI single out the stale ones.
+   */
+  serviceAgesMs?: Record<string, number>
 }
 
 const SECOND = 1000
@@ -53,6 +58,20 @@ export function isOverdue(ageMs: number, refreshIntervalMs: number | null): bool
 export function currentAge(freshness: Freshness, msSinceReceived: number): number | null {
   if (freshness.dataAgeMs === null) return null
   return freshness.dataAgeMs + Math.max(0, msSinceReceived)
+}
+
+/**
+ * Ids of the services whose own data is overdue now, sorted (so two results compare cheaply).
+ * Per service rather than for the whole galaxy: one failing repository should not grey out
+ * the planets that are being refreshed fine. Empty when freshness is unknown (mock data).
+ */
+export function overdueServiceIds(freshness: Freshness | null, msSinceReceived: number): string[] {
+  if (freshness === null) return []
+  const elapsed = Math.max(0, msSinceReceived)
+  return Object.entries(freshness.serviceAgesMs ?? {})
+    .filter(([, ageMs]) => isOverdue(ageMs + elapsed, freshness.refreshIntervalMs))
+    .map(([id]) => id)
+    .sort()
 }
 
 /** "30s", "5m": how often something happens, for the tooltip. */

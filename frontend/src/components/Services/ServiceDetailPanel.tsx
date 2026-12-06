@@ -74,6 +74,8 @@ interface ServiceDetailPanelProps {
   dependencies: Service[]
   dependents: Service[]
   readOnly: boolean
+  /** This service's data is older than expected */
+  overdue: boolean
   onClose: () => void
   onUpdateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
 }
@@ -88,6 +90,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
   dependencies,
   dependents,
   readOnly,
+  overdue,
   onClose,
   onUpdateService
 }) => {
@@ -310,6 +313,11 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
           <small>
             Last updated: {service.lastUpdate ? new Date(service.lastUpdate).toLocaleString() : 'never'}
           </small>
+          {overdue && (
+            <small className="detail-overdue">
+              Data overdue: this status is older than expected, so refreshing from the CI system may have stopped working
+            </small>
+          )}
         </div>
       </div>
 

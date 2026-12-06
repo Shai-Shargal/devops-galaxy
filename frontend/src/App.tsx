@@ -4,6 +4,7 @@ import Services from './components/Services/Services'
 import AddServiceModal from './components/AddServiceModal'
 import RefreshIndicator from './components/RefreshIndicator'
 import { useServices, useServiceStats } from './hooks/useServices'
+import { useOverdueServices } from './hooks/useOverdueServices'
 import type { NewServiceInput } from './types'
 import { SPIRAL_CONFIG } from './config'
 import './App.css'
@@ -35,6 +36,7 @@ const App: FC = () => {
     getDependents
   } = useServices()
   const stats = useServiceStats(services)
+  const overdueIds = useOverdueServices(freshness)
   const atServiceLimit = services.length >= SPIRAL_CONFIG.MAX_SERVICES
   const [isAddServiceModalOpen, setIsAddServiceModalOpen] = useState<boolean>(false)
 
@@ -125,6 +127,7 @@ const App: FC = () => {
             services={services}
             selectedService={selectedService}
             readOnly={readOnly}
+            overdueIds={overdueIds}
             selectService={selectService}
             clearSelection={clearSelection}
             updateService={updateService}

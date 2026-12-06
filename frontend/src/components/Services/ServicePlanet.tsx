@@ -27,6 +27,8 @@ const STATUS_COLORS: Record<string, string> = {
 interface ServicePlanetProps {
   service: Service
   isSelected: boolean
+  /** Its data is older than expected: drawn dimmed, and said so in words */
+  overdue: boolean
   onSelect: (serviceId: string) => void
   planetRef: React.Ref<HTMLDivElement>
 }
@@ -36,7 +38,7 @@ interface ServicePlanetProps {
  *
  * Renders a small colored dot representing a service with status indication
  */
-const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, onSelect, planetRef }) => {
+const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, onSelect, planetRef }) => {
   const statusColor = STATUS_COLORS[service.status] || '#64748b'
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
@@ -78,7 +80,7 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, onSelect, 
   return (
     <div
       ref={planetRef}
-      className={`service-planet ${service.status} ${isSelected ? 'selected' : ''}`}
+      className={`service-planet ${service.status} ${isSelected ? 'selected' : ''} ${overdue ? 'overdue' : ''}`}
       style={styles}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
@@ -87,7 +89,8 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, onSelect, 
       onMouseLeave={handleMouseLeave}
       role="button"
       tabIndex={0}
-      aria-label={`${service.name} - Status: ${service.status}`}
+      aria-label={`${service.name} - Status: ${service.status}${overdue ? ' (data overdue)' : ''}`}
+      title={overdue ? 'This status is out of date: refreshing from the CI system may have stopped working' : undefined}
     >
       <div className="planet-glow" />
       <div className="planet-circle" />

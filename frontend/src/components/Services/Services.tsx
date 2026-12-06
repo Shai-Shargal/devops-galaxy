@@ -26,6 +26,8 @@ interface ServicesProps {
   services: Service[]
   selectedService: Service | null
   readOnly: boolean
+  /** Ids of services whose data is overdue */
+  overdueIds: ReadonlySet<string>
   selectService: (serviceId: string) => void
   clearSelection: () => void
   updateService: (serviceId: string, updates: Partial<Service>) => Promise<void>
@@ -43,6 +45,7 @@ const Services: FC<ServicesProps> = ({
   services,
   selectedService,
   readOnly,
+  overdueIds,
   selectService,
   clearSelection,
   updateService,
@@ -171,6 +174,7 @@ const Services: FC<ServicesProps> = ({
           key={service.id}
           service={service}
           isSelected={selectedService?.id === service.id}
+          overdue={overdueIds.has(service.id)}
           onSelect={selectService}
           planetRef={(el) => setPlanetRef(service.id, el)}
         />
@@ -183,6 +187,7 @@ const Services: FC<ServicesProps> = ({
           dependencies={selectedDependencies}
           dependents={selectedDependents}
           readOnly={readOnly}
+          overdue={selectedService ? overdueIds.has(selectedService.id) : false}
           onClose={closeSelected}
           onUpdateService={updateService}
         />

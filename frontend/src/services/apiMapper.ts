@@ -199,16 +199,21 @@ export function computeFreshness(body: unknown): Freshness {
   const serverNow = typeof record.timestamp === 'string' ? Date.parse(record.timestamp) : NaN
   const services: unknown[] = Array.isArray(record.services) ? record.services : []
 
-  const ages = services
-    .map((service) =>
-      isRecord(service) && typeof service.lastUpdated === 'string' ? serverNow - Date.parse(service.lastUpdated) : NaN
-    )
-    .filter(Number.isFinite)
-    .map((age) => Math.max(0, age)) // an update stamped just after the response (jitter) is 0 old, not negative
+  const serviceAgesMs: Record<string, number> = {}
+  const ages: number[] = []
+  for (const service of services) {
+    if (!isRecord(service) || typeof service.lastUpdated !== 'string') continue
+    // an update stamped just after the response (jitter) is 0 old, not negative
+    const age = Math.max(0, serverNow - Date.parse(service.lastUpdated))
+    if (!Number.isFinite(age)) continue
+    ages.push(age) // every dated service counts towards the oldest...
+    if (typeof service.id === 'string') serviceAgesMs[service.id] = age // ...but only those with an id can be singled out
+  }
 
   const interval = record.refreshIntervalMs
   return {
     dataAgeMs: ages.length > 0 ? Math.max(...ages) : null,
+    serviceAgesMs,
     refreshIntervalMs: typeof interval === 'number' && Number.isFinite(interval) && interval > 0 ? interval : null
   }
 }

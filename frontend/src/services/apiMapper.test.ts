@@ -268,8 +268,51 @@ describe('computeFreshness', () => {
 
   test('never throws on a malformed body', () => {
     for (const bad of [null, undefined, 'x', 42, [], {}, { services: 'nope' }, { services: [null, 5] }]) {
-      assert.deepEqual(computeFreshness(bad), { dataAgeMs: null, refreshIntervalMs: null }, JSON.stringify(bad))
+      assert.deepEqual(
+        computeFreshness(bad),
+        { dataAgeMs: null, refreshIntervalMs: null, serviceAgesMs: {} },
+        JSON.stringify(bad)
+      )
     }
   })
-})
 
+  describe('per-service ages (which planets are stale, not just the oldest)', () => {
+    const now = at('2026-09-04T10:10:00Z')
+
+    test('gives each service its own age, keyed by id, on the server clock', () => {
+      const f = computeFreshness(body(now, ['2026-09-04T10:09:55Z', '2026-09-04T10:00:00Z']))
+      assert.deepEqual(f.serviceAgesMs, { s0: 5_000, s1: 600_000 })
+    })
+
+    test('the overall age is the largest of the per-service ages', () => {
+      const f = computeFreshness(body(now, ['2026-09-04T10:09:55Z', '2026-09-04T10:08:30Z']))
+      assert.equal(f.dataAgeMs, Math.max(...Object.values(f.serviceAgesMs ?? {})))
+    })
+
+    test('services never fetched (null) or with an unparseable time have no entry', () => {
+      const f = computeFreshness(body(now, [null, 'yesterday', '2026-09-04T10:09:50Z']))
+      assert.deepEqual(f.serviceAgesMs, { s2: 10_000 })
+    })
+
+    test('an update stamped after the response is age 0, never negative', () => {
+      assert.deepEqual(computeFreshness(body(now, ['2026-09-04T10:10:02Z'])).serviceAgesMs, { s0: 0 })
+    })
+
+    test('no usable server timestamp means no ages at all', () => {
+      assert.deepEqual(computeFreshness(body(undefined, ['2026-09-04T10:09:55Z'])).serviceAgesMs, {})
+    })
+
+    test('a service without a string id cannot be keyed, so it is left out', () => {
+      const f = computeFreshness({
+        timestamp: now,
+        services: [{ lastUpdated: '2026-09-04T10:09:55Z' }, { id: 7, lastUpdated: '2026-09-04T10:09:55Z' }, { id: 'ok', lastUpdated: '2026-09-04T10:09:55Z' }]
+      })
+      assert.deepEqual(f.serviceAgesMs, { ok: 5_000 })
+    })
+
+    test('...but a service without an id still counts towards the overall oldest age', () => {
+      const f = computeFreshness({ timestamp: now, services: [{ lastUpdated: '2026-09-04T09:10:00Z' }, { id: 'ok', lastUpdated: '2026-09-04T10:09:55Z' }] })
+      assert.equal(f.dataAgeMs, 60 * 60_000)
+    })
+  })
+})

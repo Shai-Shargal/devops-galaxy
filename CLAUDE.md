@@ -121,7 +121,6 @@ stages by those words.
 
 ## Known gaps / next steps
 
-- Planets stay green when data is overdue (only the header indicator turns amber); dimming them would help.
 - Accessibility: the Add Service dialog has no Escape or focus trap; reduced-motion is respected by the pulse only
   (not the rotation or GalaxyJS); each planet is its own Tab stop (arrow-key movement would help at 50 services).
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
