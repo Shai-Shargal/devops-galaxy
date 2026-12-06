@@ -19,6 +19,7 @@ import { serviceRepository } from '@services'
 import { handleErrorWithMessage } from '@errors'
 import { SPIRAL_CONFIG } from '@config'
 import { capServices } from '@utils/spiralLayout'
+import { pickPollInterval } from '@utils/pollInterval'
 import type { Service, NewServiceInput, Pipeline, UseServicesReturn, ServiceStats, FreshnessSnapshot } from '@types'
 
 /**
@@ -115,7 +116,12 @@ export function useServices(): UseServicesReturn {
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const [hiddenServices, setHiddenServices] = useState<number>(0)
   const [freshness, setFreshness] = useState<FreshnessSnapshot | null>(null)
-  const { readOnly, pollIntervalMs } = serviceRepository.capabilities
+  const { readOnly, pollIntervalMs: fallbackPollMs } = serviceRepository.capabilities
+  // Follow the backend's own refresh interval once it has told us; until then (and if it never
+  // does) use the repository's default. null means this data source is not polled at all.
+  const pollIntervalMs = fallbackPollMs
+    ? pickPollInterval(freshness?.refreshIntervalMs, fallbackPollMs)
+    : null
 
   // Initialize services from data layer
   useEffect(() => {

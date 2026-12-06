@@ -44,7 +44,7 @@ cd frontend && npm run typecheck && npm test && npm run build
 
 ```
 Browser ── GET /api/services?include=pipeline ──▶ Express ── conditional GETs (ETag) ──▶ GitHub Actions API
- polls every 30s (live mode)                      in-memory status, refreshed in the background
+ polls at refreshIntervalMs (30s fallback)                    in-memory status, refreshed in the background
 ```
 
 - **Backend** (`backend/src`): `server.js` wires everything; `services/serviceRegistry.js` validates the service
@@ -121,7 +121,6 @@ stages by those words.
 
 ## Known gaps / next steps
 
-- Frontend poll interval is hard-coded to 30s; it could derive from the API's `refreshIntervalMs`.
 - Planets stay green when data is overdue (only the header indicator turns amber); dimming them would help.
 - Accessibility: the Add Service dialog has no Escape or focus trap; reduced-motion is respected by the pulse only
   (not the rotation or GalaxyJS); each planet is its own Tab stop (arrow-key movement would help at 50 services).

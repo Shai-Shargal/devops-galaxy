@@ -38,7 +38,7 @@ npm install
 VITE_DATA_SOURCE=real npm run dev     # or open http://localhost:5173/?api=real
 ```
 
-In live mode the galaxy is read-only (services are configured in `backend/data/services.json`), refreshes every 30 s, and shows a notice if the backend becomes unreachable. Without `VITE_DATA_SOURCE` or `?api=`, `npm run dev` uses mock data and production builds use the backend.
+In live mode the galaxy is read-only (services are configured in `backend/data/services.json`), refreshes at the backend's own interval (30 s with a token; the browser follows whatever `REFRESH_INTERVAL` is set to, kept between 5 s and 5 min), and shows a notice if the backend becomes unreachable. Without `VITE_DATA_SOURCE` or `?api=`, `npm run dev` uses mock data and production builds use the backend.
 
 **Use a GitHub token for anything beyond a few services.** Without one GitHub allows 60 requests/hour, which is about 5 services at the default 5-minute refresh. Put `GITHUB_TOKEN=…` in `backend/.env` (read-only access is enough); the default refresh then becomes 30 s, and because requests are conditional (`ETag`), a refresh where nothing changed costs nothing against the limit. See [backend/README.md](backend/README.md) for every setting and for how to add your own services.
 
@@ -56,7 +56,7 @@ The same steps run in CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ```
 Browser (React)  ──GET /api/services?include=pipeline──▶  Backend (Express)  ──HTTPS──▶  GitHub Actions API
- polls every 30s                                           in-memory status cache
+ polls at the backend's interval                                        in-memory status cache
                                                            refreshed in the background
 ```
 
@@ -98,6 +98,7 @@ devops-galaxy/
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
 - Detail panel: pipeline stages with durations, last commit, dependencies in both directions
 - Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, and an "unknown" state
+- The browser polls at the backend's `refreshIntervalMs` (bounded to 5 s – 5 min; 30 s until the backend has said)
 - Conditional requests to GitHub (`ETag`): with a token, a refresh where nothing changed costs nothing against the rate limit
 - Demo mode with editable mock data
 - Click empty space to clear the selection
@@ -106,7 +107,6 @@ devops-galaxy/
 - Jenkins and GitLab adapters (the architecture supports them; only GitHub exists)
 - `prefers-reduced-motion` support for the galaxy's rotation and the star background (only the running-planet pulse respects it so far), zoom/pan
 - Keyboard handling for the Add Service dialog (Escape to close, focus kept inside it); arrow-key movement between planets (each planet is currently its own Tab stop)
-- A configurable frontend refresh interval (the backend's is configurable)
 - Authentication, a database, alerting and history (all deliberately out of scope for now)
 
 ## Documentation
