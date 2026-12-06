@@ -121,8 +121,9 @@ stages by those words.
 
 ## Known gaps / next steps
 
-- Accessibility: reduced-motion is respected by the pulse only
-  (not the rotation or GalaxyJS); each planet is its own Tab stop (arrow-key movement would help at 50 services).
+- Accessibility: each planet is its own Tab stop (arrow-key movement would help at 50 services). Reduced motion covers the
+  rotation, the stars and the pulse; the short UI transitions (panel/dialog slide and fade, loading pulse, `blink` on a
+  running stage) do not honour it yet.
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
 - Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and

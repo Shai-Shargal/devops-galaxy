@@ -18,6 +18,8 @@ import type { Service } from '@types'
 import { getSpirralPosition, getContainerCenter, getFitScale } from '@utils/spiralMath'
 import { shortenSegment } from '@utils/edgeGeometry'
 import type { DependencyEdge } from '@utils/dependencyEdges'
+import { prefersReducedMotion, subscribeReducedMotion, rotationStep } from '@utils/motion'
+import { getReducedMotionQuery } from './useReducedMotion'
 
 interface AnimationRefs {
   rotationRef: React.MutableRefObject<number>
@@ -83,6 +85,14 @@ export function useAnimation(
   const positionsRef = useRef<PlanetPositions>(new Map())
 
   useEffect(() => {
+    // Reduced motion is followed through a plain variable, not React state: the loop must not
+    // depend on renders. It changes only when the user flips the setting.
+    const motionQuery = getReducedMotionQuery()
+    let reducedMotion = prefersReducedMotion(motionQuery)
+    const stopWatchingMotion = subscribeReducedMotion(motionQuery, (reduced) => {
+      reducedMotion = reduced
+    })
+
     /**
      * Main animation loop
      * Runs every requestAnimationFrame (~60fps)
@@ -91,10 +101,14 @@ export function useAnimation(
     const animate = () => {
       // Hold still while the detail panel is open, and while a planet has KEYBOARD focus so
       // its focus ring is not a moving target. (:focus-visible is false after a mouse click.)
+      // With reduced motion the galaxy never turns; planets are still placed, sized and linked
+      // every frame, so resizing, data updates and interactions all keep working.
       const keyboardFocus = document.activeElement?.matches('.service-planet:focus-visible') ?? false
-      if (!selectedServiceRef.current && !keyboardFocus) {
-        rotationRef.current += ANIMATION_CONFIG.ROTATION_SPEED
-      }
+      rotationRef.current += rotationStep(ANIMATION_CONFIG.ROTATION_SPEED, {
+        reducedMotion,
+        selected: Boolean(selectedServiceRef.current),
+        keyboardFocus
+      })
 
       // Get current container center (recalculated every frame)
       const center = getContainerCenter(containerRef.current)
@@ -145,6 +159,7 @@ export function useAnimation(
 
     // Cleanup on unmount
     return () => {
+      stopWatchingMotion()
       if (animationIdRef.current) {
         cancelAnimationFrame(animationIdRef.current)
       }
