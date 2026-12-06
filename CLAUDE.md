@@ -22,8 +22,12 @@ cd frontend && npm run typecheck && npm test && npm run build
 - **Docker:** `docker compose up -d --build` (http://localhost:3000), `docker compose down`. Secrets variant:
   `docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d --build` with `secrets/github_token`.
   **Never run `docker compose config` without `--no-env-resolution`: it prints `env_file` contents, i.e. the token**
-  (it happened once; the token had to be rotated). Verified by hand, not in CI (no Docker CI job yet): build, health,
-  `docker stop` (0.23 s, exit 0), image scanned for the token (with a canary as positive control).
+  (it happened once; the token had to be rotated). `scripts/docker-smoke.sh` is the whole Docker check (also CI job
+  `Test Docker image`): builds, no token (it ignores `backend/.env` via `scripts/docker-smoke.override.yml`), then healthy,
+  page and `/config.js`, non-root, read-only, `CapBnd` empty, `NoNewPrivs`, no token in the image, `stop` exit 0 under 4 s.
+  Mutation-tested: each of those fails when its protection is removed. Two checks first passed vacuously (`touch /app/x`
+  fails for a non-root user anyway; `CapEff` is 0 for any non-root process): test the thing the protection changes.
+  The image was also scanned for the token by hand (a canary as positive control).
 - **CI** (`.github/workflows/ci.yml`): backend tests on Node **22 and 24**, frontend typecheck + tests + build on 24.
   The local Node may be newer, and **Node 22 has caught what a newer Node hid** (an unref'd `AbortSignal.timeout`
   timer). Before pushing, run both suites on both versions without installing anything:
@@ -191,7 +195,7 @@ stages by those words.
   and the detail panel show them), and it still treats `unknown` from an upstream error like "no runs".
 - A stuck pipeline (queued or running for days) still shows as plain orange; there is no "stuck" state.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
-- No Docker CI job yet (decided: after local verification; the image is only checked by hand). Not verified on Linux.
+- The Docker CI job (`Test Docker image`) is new and has not run on GitHub yet; Linux is otherwise unverified (uid 1000 secret file).
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
 - Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and
   `/api/refresh` from the design docs are not built.

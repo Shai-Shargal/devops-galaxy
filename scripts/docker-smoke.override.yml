@@ -1,0 +1,5 @@
+# Used only by scripts/docker-smoke.sh: ignore backend/.env, so the test is the no-token demo path on every
+# machine (and a developer's real token is never loaded into a test container).
+services:
+  galaxy:
+    env_file: !reset []
