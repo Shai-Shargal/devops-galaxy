@@ -10,13 +10,14 @@
  * - Service selection and updates
  */
 
-import { useCallback, useRef, FC, useMemo, useEffect } from 'react'
+import { useCallback, useRef, useState, FC, useMemo, useEffect, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { Service } from '../../types'
 import { useAnimation } from '../../hooks/useAnimation'
 import ServicePlanet from './ServicePlanet'
 import ServiceDetailPanel from './ServiceDetailPanel'
 import DependencyLines, { type RenderedEdge } from './DependencyLines'
 import { buildDependencyEdges, type DependencyEdge } from '../../utils/dependencyEdges'
+import { rovingKeyAction, pickTabStop } from '../../utils/roving'
 import '../Services.css'
 
 /**
@@ -58,6 +59,11 @@ const Services: FC<ServicesProps> = ({
   const planetsRef = useRef<Record<string, HTMLElement>>({})
   const edgesRef = useRef<DependencyEdge[]>([])
   const linesRef = useRef<Record<string, SVGLineElement>>({})
+
+  // Arrow-key movement: only the planet focused last is a Tab stop, the arrow keys move between
+  // the others (utils/roving.ts). This state changes when focus moves, never per frame.
+  const [lastFocusedId, setLastFocusedId] = useState<string | null>(null)
+  const tabStopId = pickTabStop(services.map((s) => s.id), lastFocusedId)
 
   // Setup animation loop
   useAnimation(containerRef, servicesRef, selectedServiceRef, planetsRef, edgesRef, linesRef)
@@ -145,6 +151,28 @@ const Services: FC<ServicesProps> = ({
     return () => document.removeEventListener('click', handleDocumentClick)
   }, [selectedService, clearSelection])
 
+  // Arrow keys, Home, End, PageUp and PageDown move focus between planets. Only a key pressed ON a
+  // planet counts: keys typed in the detail panel (which is inside this container) are not ours.
+  const handleKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+      const target = event.target
+      if (!(target instanceof HTMLElement) || !target.matches('.service-planet')) return
+
+      const ids = services.map((s) => s.id)
+      const action = rovingKeyAction(event.key, ids.indexOf(target.dataset.serviceId ?? ''), ids.length, {
+        shift: event.shiftKey,
+        ctrl: event.ctrlKey,
+        alt: event.altKey,
+        meta: event.metaKey
+      })
+      if (action.kind === 'ignore') return
+
+      event.preventDefault() // the arrow would otherwise scroll the page
+      planetsRef.current[ids[action.index]]?.focus({ preventScroll: true })
+    },
+    [services]
+  )
+
   // Store dependency line element refs
   const setLineRef = useCallback((edgeKey: string, element: SVGLineElement | null): void => {
     if (element) {
@@ -164,7 +192,13 @@ const Services: FC<ServicesProps> = ({
   }, [])
 
   return (
-    <div ref={containerRef} className="services-container">
+    <div
+      ref={containerRef}
+      className="services-container"
+      role="group"
+      aria-label="Services. Use the arrow keys to move between them."
+      onKeyDown={handleKeyDown}
+    >
       {/* Dependency lines first, so planets are painted on top of them */}
       <DependencyLines edges={renderedEdges} setLineRef={setLineRef} />
 
@@ -175,6 +209,8 @@ const Services: FC<ServicesProps> = ({
           service={service}
           isSelected={selectedService?.id === service.id}
           overdue={overdueIds.has(service.id)}
+          isTabStop={service.id === tabStopId}
+          onFocusPlanet={setLastFocusedId}
           onSelect={selectService}
           planetRef={(el) => setPlanetRef(service.id, el)}
         />

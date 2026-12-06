@@ -54,7 +54,7 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
 - **Frontend** (`frontend/src`): UI -> `hooks/useServices` -> `services/serviceRepository` (mock or real, chosen in
   `services/index.ts`) -> `services/apiMapper` (validates the API response). Components never fetch directly.
 - **Pure, import-free modules are tested directly by Node** (no Vitest, no jsdom): `utils/spiralLayout.ts`,
-  `freshness.ts`, `keyboard.ts`, `edgeGeometry.ts`, `dependencyEdges.ts`, and `services/apiMapper.ts`. To keep
+  `freshness.ts`, `keyboard.ts`, `roving.ts`, `edgeGeometry.ts`, `dependencyEdges.ts`, and `services/apiMapper.ts`. To keep
   them runnable that way: only `import type` plus **explicit `.ts` extensions** for runtime imports; everything else
   in the app uses extensionless imports and the aliases in `vite.config.ts` / `tsconfig.json`. Put new logic in a
   pure module like these so it can be unit-tested; there are no component tests.
@@ -70,6 +70,10 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
 - **`MAX_SERVICES` (50) exists twice** (`backend/src/services/serviceRegistry.js` and
   `frontend/src/config/spiral.config.ts`); a backend test fails if they differ. Raising it means re-verifying the layout.
 - **`.service-planet` uses `contain: layout`, not `paint`:** paint containment clips the name label.
+- **Planets are ONE Tab stop** (roving tabindex, `utils/roving.ts`): only the last-focused planet has `tabIndex=0`, the
+  rest `-1`, and the arrow keys move by LIST order (the order along the spiral). Deliberately not "nearest planet in that
+  direction": that can leave a planet no arrow reaches, which with one Tab stop would be an accessibility hole. Keys
+  pressed in the detail panel are not ours (a planet's `data-service-id` is how a key is traced to a planet).
 - **Modal focus return:** `useModalDialog` reads the opener in the very render that opens the dialog. An effect is too
   late: React has already applied the dialog's `autoFocus`, so `document.activeElement` is its own first field, which is
   gone when it closes.
@@ -137,7 +141,6 @@ stages by those words.
 
 ## Known gaps / next steps
 
-- Accessibility: each planet is its own Tab stop (arrow-key movement would help at 50 services).
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
 - Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and

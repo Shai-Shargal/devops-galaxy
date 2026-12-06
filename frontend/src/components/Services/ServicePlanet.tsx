@@ -29,7 +29,11 @@ interface ServicePlanetProps {
   isSelected: boolean
   /** Its data is older than expected: drawn dimmed, and said so in words */
   overdue: boolean
+  /** The one planet Tab lands on; the others are reached with the arrow keys (see utils/roving.ts) */
+  isTabStop: boolean
   onSelect: (serviceId: string) => void
+  /** This planet received focus (by Tab, an arrow key or a click): it becomes the Tab stop */
+  onFocusPlanet: (serviceId: string) => void
   planetRef: React.Ref<HTMLDivElement>
 }
 
@@ -38,7 +42,7 @@ interface ServicePlanetProps {
  *
  * Renders a small colored dot representing a service with status indication
  */
-const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, onSelect, planetRef }) => {
+const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, isTabStop, onSelect, onFocusPlanet, planetRef }) => {
   const statusColor = STATUS_COLORS[service.status] || '#64748b'
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
@@ -63,6 +67,10 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, o
     }
   }
 
+  const handleFocus = (e: React.FocusEvent<HTMLDivElement>): void => {
+    if (e.target === e.currentTarget) onFocusPlanet(service.id)
+  }
+
   const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>): void => {
     e.currentTarget.classList.add('hovered')
   }
@@ -85,10 +93,12 @@ const ServicePlanet: FC<ServicePlanetProps> = ({ service, isSelected, overdue, o
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       onKeyUp={handleKeyUp}
+      onFocus={handleFocus}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       role="button"
-      tabIndex={0}
+      tabIndex={isTabStop ? 0 : -1}
+      data-service-id={service.id}
       aria-label={`${service.name} - Status: ${service.status}${overdue ? ' (data overdue)' : ''}`}
       title={overdue ? 'This status is out of date: refreshing from the CI system may have stopped working' : undefined}
     >
