@@ -20,3 +20,18 @@ html, body {
   display: flex;
   flex-direction: column;
 }
+
+/* Reduced motion: the user asked their system for less of it, so nothing on the page animates or
+   transitions: no panel or dialog sliding in, no fading, no blinking or pulsing, no eased hover
+   colours. Things appear and change at once. A running stage keeps its ⏳ icon; a running planet
+   loses its pulse and is left with its orange colour and its accessible status. One global rule so that an animation
+   added later is covered too, and !important so it beats the specific rule that declares it.
+   The galaxy's rotation and stars are handled in JavaScript (utils/motion.ts, Galaxy.tsx). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

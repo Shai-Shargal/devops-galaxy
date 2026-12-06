@@ -70,6 +70,22 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
 - **`MAX_SERVICES` (50) exists twice** (`backend/src/services/serviceRegistry.js` and
   `frontend/src/config/spiral.config.ts`); a backend test fails if they differ. Raising it means re-verifying the layout.
 - **`.service-planet` uses `contain: layout`, not `paint`:** paint containment clips the name label.
+- **Modal focus return:** `useModalDialog` reads the opener in the very render that opens the dialog. An effect is too
+  late: React has already applied the dialog's `autoFocus`, so `document.activeElement` is its own first field, which is
+  gone when it closes.
+- **Reduced motion has two halves.** (1) CSS: ONE rule at the end of `index.css` (`*, *::before, *::after` with
+  `animation: none !important; transition: none !important`, inside the media query) switches off every animation and
+  transition, so a new one needs nothing extra. `src/reducedMotionCss.test.ts` guards it by reading the CSS; keep its
+  expected animation names and per-file transition counts in step when you add one. (2) JS (`utils/motion.ts`):
+  `rotationStep()` is 0 under `prefers-reduced-motion`, and the loop still places planets and lines every frame, so
+  resize, data and interaction keep working. **GalaxyJS reads the setting once, when its script loads**
+  (`Galaxy.prefersReducedMotion`, never re-read) and a resize erases its one start-up frame, so the stars are frozen with
+  `resume()` then `pause()` two frames later (`showStill` in `Galaxy.tsx`) and redrawn on resize. Limit: a page opened with
+  reduced motion keeps its stars still until reloaded, even if the setting is switched off.
+- **Testing reduced motion:** the built-in browser pane cannot emulate the media query. Use the Playwright MCP
+  (`browser_emulate_media`); its page can reset to `about:blank` between calls, so re-emulate, then navigate, then measure
+  at once (`document.getAnimations()`, computed `transitionDuration`, planet transforms over time, canvas pixels). It leaves
+  a `.playwright-mcp/` folder in the repo: delete it.
 - **`.main { position: relative }` is load-bearing:** the planet layer and the detail panel are absolutely
   positioned inside it. Without it they fill the whole page, planets sit off-centre and cover the header.
 - The planet layer is `pointer-events: none`, so click-away deselect uses a document listener with
@@ -121,9 +137,7 @@ stages by those words.
 
 ## Known gaps / next steps
 
-- Accessibility: each planet is its own Tab stop (arrow-key movement would help at 50 services). Reduced motion covers the
-  rotation, the stars and the pulse; the short UI transitions (panel/dialog slide and fade, loading pulse, `blink` on a
-  running stage) do not honour it yet.
+- Accessibility: each planet is its own Tab stop (arrow-key movement would help at 50 services).
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
 - Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and
