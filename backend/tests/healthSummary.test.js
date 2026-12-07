@@ -22,8 +22,17 @@ const failing = (overrides = {}) =>
 const stale = (overrides = {}) => view({ error: { message: 'boom' }, stale: true, ...overrides })
 const pending = () => view({ fetched: false, status: 'unknown', pipeline: null, fetchedAt: null })
 
-const base = { nowMs: NOW, refreshIntervalMs: INTERVAL, lastRefreshAt: iso(5_000), rateLimitedUntil: null, auth: { rejected: false } }
-const summarize = (views, overrides = {}) => summarizeHealth({ ...base, views, ...overrides })
+// One CI system by default (GitHub); `limited` and `auth` change ITS state, `upstreams` replaces the lot
+const github = (state = {}) => ({ id: 'github', label: 'GitHub', rateLimitedUntil: null, auth: { rejected: false }, ...state })
+const gitlab = (state = {}) => ({ id: 'gitlab', label: 'GitLab', rateLimitedUntil: null, auth: { rejected: false }, ...state })
+const base = { nowMs: NOW, refreshIntervalMs: INTERVAL, lastRefreshAt: iso(5_000) }
+const summarize = (views, { rateLimitedUntil, auth, upstreams, ...overrides } = {}) =>
+  summarizeHealth({
+    ...base,
+    views,
+    upstreams: upstreams ?? [github({ ...(rateLimitedUntil && { rateLimitedUntil }), ...(auth && { auth }) })],
+    ...overrides
+  })
 
 describe('serviceCondition', () => {
   test('current data without an error is fresh', () => {
@@ -104,6 +113,31 @@ describe('summarizeHealth: status', () => {
     assert.match(h.reasons[0], /token/i, 'the cause comes first')
     assert.match(h.reasons[0], /GITHUB_TOKEN/)
     assert.match(h.reasons[0], /10:05:00/, 'and when it will be retried')
+    assert.match(h.reasons[0], /Refreshing GitHub is paused/, 'and which system is paused')
+  })
+
+  test('two systems: one rejected token, the other fresh, is degraded and names the system that is broken', () => {
+    const auth = { rejected: true, since: iso(10_000), retryAt: '2026-09-04T10:05:00.000Z', message: 'GitLab rejected the token (401). Check GITLAB_TOKEN.' }
+    const h = summarize([view(), view()], { upstreams: [github(), gitlab({ auth })] })
+    assert.equal(h.status, 'degraded')
+    assert.match(h.reasons[0], /GitLab rejected the token/)
+    assert.match(h.reasons[0], /Refreshing GitLab is paused/)
+    assert.doesNotMatch(h.reasons.join(' '), /GitHub/)
+  })
+
+  test('two systems: down when both tokens are rejected', () => {
+    const rejected = (m) => ({ rejected: true, since: iso(10_000), retryAt: '2026-09-04T10:05:00.000Z', message: m })
+    const h = summarize([view(), view()], {
+      upstreams: [github({ auth: rejected('GitHub rejected the token (401).') }), gitlab({ auth: rejected('GitLab rejected the token (401).') })]
+    })
+    assert.equal(h.status, 'down')
+    assert.equal(h.reasons.filter((r) => /rejected the token/.test(r)).length, 2, 'each system is named')
+  })
+
+  test('two systems: a rate limit names its own system', () => {
+    const h = summarize([view(), view()], { upstreams: [github(), gitlab({ rateLimitedUntil: '2026-09-04T10:40:00.000Z' })] })
+    assert.equal(h.status, 'degraded')
+    assert.match(h.reasons.join(' '), /GitLab rate limit reached; refreshing resumes at 2026-09-04T10:40:00/)
   })
 
   test('down while a rate limit has left everything old (the dashboard shows nothing current)', () => {

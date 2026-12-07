@@ -126,6 +126,8 @@ export function createGithubAdapter({
 
   return {
     id: 'github',
+    /** What messages call this system */
+    label: 'GitHub',
 
     /**
      * @param service registry entry (needs dataSourceId, branch, optional workflow)

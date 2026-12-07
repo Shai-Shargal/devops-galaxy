@@ -4,9 +4,13 @@
  * Refreshes call each service's adapter and store the normalized result.
  * Failures never wipe good data: the last successful pipeline keeps being
  * served, flagged `stale`, along with the error. A rate-limit error pauses
- * all refreshing until the upstream reset time instead of burning requests,
- * and every service the pause keeps from being refreshed says so (it is never
+ * refreshing until the upstream reset time instead of burning requests, and
+ * every service the pause keeps from being refreshed says so (it is never
  * left looking untouched).
+ *
+ * A pause and a rejected token belong to ONE CI system (adapter): GitHub being
+ * rate limited must not stop GitLab, and a rejected GitLab token must not be
+ * blamed on GitHub. So that state is kept per adapter id (`service.dataSource`).
  */
 
 import { AdapterError, AuthError, RateLimitError } from '../errors.js'
@@ -49,10 +53,13 @@ export function createPipelineAggregator({
 }) {
   /** serviceId -> { status, pipeline, noPipeline, fetchedAt, lastAttemptAt, error } */
   const state = new Map()
-  /** While set and in the future, nothing is fetched: { until: Date, reason: 'rate_limit' | 'auth', cause: string } */
-  let pause = null
-  /** Set from the first 401 until a request succeeds again: { since, retryAt, message } (ISO strings) */
-  let authFailure = null
+  /**
+   * adapterId -> while set and in the future, none of that adapter's services is fetched:
+   * { until: Date, reason: 'rate_limit' | 'auth', cause: string }
+   */
+  const pauses = new Map()
+  /** adapterId -> set from that adapter's first 401 until a request succeeds again: { since, retryAt, message } (ISO strings) */
+  const authFailures = new Map()
   let lastRefreshAt = null
   let lastSuccessAt = null
   /** serviceId -> the error message we last logged for it: logs say what CHANGED, not what persists */
@@ -60,12 +67,28 @@ export function createPipelineAggregator({
   let loggedStatus = 'starting'
   let inFlight = null
 
-  const isPaused = () => pause !== null && now() < pause.until
+  /** What the adapter is called in messages: its own label, else its id (never someone else's name). */
+  const labelOf = (adapterId) => adapters.get(adapterId).label ?? adapterId
 
-  /** Pause until `until`, unless we are already paused for longer. */
-  function startPause(reason, cause, until) {
-    if (isPaused() && pause.until >= until) return
-    pause = { until, reason, cause }
+  const isPaused = (adapterId) => {
+    const pause = pauses.get(adapterId)
+    return pause !== undefined && now() < pause.until
+  }
+
+  /** Pause `adapterId` until `until`, unless it is already paused for longer. */
+  function startPause(adapterId, reason, cause, until) {
+    if (isPaused(adapterId) && pauses.get(adapterId).until >= until) return
+    pauses.set(adapterId, { until, reason, cause })
+  }
+
+  /** A pause that has run out (isPaused() is false): a rate limit says so, a token retry just proceeds. */
+  function endExpiredPause(adapterId) {
+    const pause = pauses.get(adapterId)
+    if (!pause || isPaused(adapterId)) return
+    if (pause.reason === 'rate_limit') {
+      logger.info(`[aggregator] ${labelOf(adapterId)} rate limit window is over; refreshing has resumed`)
+    }
+    pauses.delete(adapterId)
   }
 
   /** Keep what we know about a service and record why it was not refreshed. */
@@ -83,6 +106,7 @@ export function createPipelineAggregator({
 
   /** A service the pause kept from being refreshed: say so, rather than look untouched. */
   function recordPaused(service) {
+    const pause = pauses.get(service.dataSource)
     recordFailure(
       service,
       `Refresh paused: ${pause.cause}. Refreshing resumes at ${pause.until.toISOString()}.`,
@@ -91,11 +115,12 @@ export function createPipelineAggregator({
   }
 
   async function refreshOne(service) {
-    if (isPaused()) return recordPaused(service)
+    const adapterId = service.dataSource
+    if (isPaused(adapterId)) return recordPaused(service)
 
     const attemptAt = now().toISOString()
     try {
-      const pipeline = await adapters.get(service.dataSource).fetchPipeline(service)
+      const pipeline = await adapters.get(adapterId).fetchPipeline(service)
       state.set(service.id, {
         status: pipeline?.status ?? 'unknown',
         pipeline,
@@ -106,28 +131,31 @@ export function createPipelineAggregator({
       })
       lastSuccessAt = attemptAt
       if (loggedFailures.delete(service.id)) logger.info(`[aggregator] "${service.id}" recovered`)
-      if (authFailure) {
-        logger.info('[aggregator] GitHub token accepted again; refreshing has resumed')
-        authFailure = null
-        if (pause?.reason === 'auth') pause = null
+      if (authFailures.has(adapterId)) {
+        logger.info(`[aggregator] ${labelOf(adapterId)} token accepted again; refreshing has resumed`)
+        authFailures.delete(adapterId)
+        if (pauses.get(adapterId)?.reason === 'auth') pauses.delete(adapterId)
       }
     } catch (err) {
       if (err instanceof AuthError) {
         const retryAt = new Date(now().getTime() + authRetryMs)
-        if (!authFailure) {
+        const failure = authFailures.get(adapterId)
+        if (!failure) {
           // Once per episode: the retries that follow are expected and stay quiet
           logger.error(
-            `[aggregator] ${err.message} Refreshing is paused; it will be retried every ${authRetryMs / 60_000} minutes ` +
-              'and resumes by itself once the token works.'
+            `[aggregator] ${err.message} Refreshing ${labelOf(adapterId)} is paused; it will be retried every ` +
+              `${authRetryMs / 60_000} minutes and resumes by itself once the token works.`
           )
-          authFailure = { since: attemptAt, retryAt: retryAt.toISOString(), message: err.message }
+          authFailures.set(adapterId, { since: attemptAt, retryAt: retryAt.toISOString(), message: err.message })
         } else {
-          authFailure.retryAt = retryAt.toISOString()
+          failure.retryAt = retryAt.toISOString()
         }
-        startPause('auth', 'GitHub rejected the token', retryAt)
+        startPause(adapterId, 'auth', `${labelOf(adapterId)} rejected the token`, retryAt)
       } else if (err instanceof RateLimitError) {
-        startPause('rate_limit', 'GitHub rate limit reached', usableResumeTime(err.resetAt, now().getTime()))
-        logger.warn(`[aggregator] ${err.message}; pausing refreshes until ${pause.until.toISOString()}`)
+        startPause(adapterId, 'rate_limit', `${labelOf(adapterId)} rate limit reached`, usableResumeTime(err.resetAt, now().getTime()))
+        logger.warn(
+          `[aggregator] ${err.message}; pausing ${labelOf(adapterId)} refreshes until ${pauses.get(adapterId).until.toISOString()}`
+        )
       } else if (!(err instanceof AdapterError)) {
         // Not an expected upstream failure — this is a bug worth a stack trace.
         logger.error(`[aggregator] unexpected error refreshing "${service.id}":`, err)
@@ -170,15 +198,39 @@ export function createPipelineAggregator({
     }
   }
 
+  /** Each CI system that has services, with its own pause and token state (in registry order). */
+  function upstreams() {
+    const ids = [...new Set(registry.all().map((service) => service.dataSource))]
+    return ids.map((id) => ({
+      id,
+      label: labelOf(id),
+      rateLimitedUntil: isPaused(id) && pauses.get(id).reason === 'rate_limit' ? pauses.get(id).until.toISOString() : null,
+      auth: authFailures.has(id) ? { rejected: true, ...authFailures.get(id) } : { rejected: false }
+    }))
+  }
+
   const summary = () =>
     summarizeHealth({
       views: registry.all().map((service) => view(service.id)),
       nowMs: now().getTime(),
       refreshIntervalMs,
       lastRefreshAt,
-      rateLimitedUntil: isPaused() && pause.reason === 'rate_limit' ? pause.until.toISOString() : null,
-      auth: authFailure ? { rejected: true, ...authFailure } : { rejected: false }
+      upstreams: upstreams()
     })
+
+  /**
+   * The old top-level fields, now "any system": the latest pause, and the first rejected token (with its
+   * system). Operators and the README rely on them; `adapters` has the detail.
+   */
+  function rollups() {
+    const all = upstreams()
+    const limits = all.map((u) => u.rateLimitedUntil).filter(Boolean).sort()
+    const rejected = all.find((u) => u.auth.rejected)
+    return {
+      rateLimitedUntil: limits.length > 0 ? limits[limits.length - 1] : null,
+      auth: rejected ? { ...rejected.auth, adapter: rejected.id } : { rejected: false }
+    }
+  }
 
   /** Log the overall status when it changes (and "starting -> ok" is not news). */
   function logStatusChange() {
@@ -199,16 +251,15 @@ export function createPipelineAggregator({
      * Resolves when done; never rejects for per-service failures.
      */
     refreshAll() {
-      if (isPaused()) {
-        for (const service of registry.all()) recordPaused(service)
+      for (const id of [...pauses.keys()]) endExpiredPause(id)
+      const held = registry.all().filter((service) => isPaused(service.dataSource))
+      if (held.length > 0 && held.length === registry.size) {
+        // Everything is held back: say so on every service, and do not move "last refresh" (nothing was refreshed)
+        for (const service of held) recordPaused(service)
         return Promise.resolve()
       }
-      if (pause) {
-        // The pause is over (isPaused() was false). A rate limit says so; a token retry just proceeds.
-        if (pause.reason === 'rate_limit') logger.info('[aggregator] rate limit window is over; refreshing has resumed')
-        pause = null
-      }
       if (inFlight) return inFlight
+      // refreshOne leaves a paused system's services alone (and says why), so the rest are still refreshed
       inFlight = mapWithConcurrency(registry.all(), concurrency, refreshOne)
         .then(() => {
           lastRefreshAt = now().toISOString()
@@ -231,8 +282,9 @@ export function createPipelineAggregator({
       ...summary(),
       lastRefreshAt,
       lastSuccessAt,
-      rateLimitedUntil: isPaused() && pause.reason === 'rate_limit' ? pause.until.toISOString() : null,
-      auth: authFailure ? { rejected: true, ...authFailure } : { rejected: false },
+      ...rollups(),
+      // The same, per CI system: what is paused or rejected is always one system's
+      adapters: Object.fromEntries(upstreams().map(({ id, rateLimitedUntil, auth }) => [id, { rateLimitedUntil, auth }])),
       upstream: adapters.stats()
     })
   }

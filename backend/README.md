@@ -127,13 +127,15 @@ job is still listed under `jobs` so nothing is hidden.
 
 - A failed refresh never discards good data: the last pipeline keeps being served,
   marked `"stale": true` with the error message.
-- **Rate limit:** all refreshing pauses until GitHub's reset time (`Retry-After`, given as seconds or as
+- **A pause and a rejected token belong to one CI system.** Each adapter has its own, so one system being limited
+  or rejecting its token never stops, or is blamed on, another. Only GitHub exists today.
+- **Rate limit:** that system's refreshing pauses until GitHub's reset time (`Retry-After`, given as seconds or as
   an HTTP date, or `x-ratelimit-reset`; an unusable value means 60 s, and nothing is believed beyond
   2 hours). Every service the pause holds back says so in its `error`
   (`Refresh paused: GitHub rate limit reached. Refreshing resumes at ...`) instead of looking untouched.
   It resumes by itself.
-- **Rejected token (401):** this is not one broken service, it is all of them, so it is handled as one
-  condition. Refreshing pauses and the token is tried again every 5 minutes rather than every cycle, it is
+- **Rejected token (401):** this is not one broken service, it is all of that system's, so it is handled as one
+  condition. Its refreshing pauses and the token is tried again every 5 minutes rather than every cycle, it is
   reported in `/api/health` (`auth.rejected`), and it is logged once. It clears by itself the first time a
   request succeeds. A 404 or a plain 403 is about one repository, so it only affects that service.
 - Completed runs never change, so their jobs are fetched once and reused.
@@ -163,8 +165,8 @@ A healthy system, a failing one and one serving old data must look different. Th
 |---|---|
 | `starting` | The first refresh has not finished. |
 | `ok` | Every service has current data and nothing is paused. |
-| `degraded` | Something is wrong (a service failing or showing old data, a rate-limit pause) but some data is current. |
-| `down` | It cannot produce current data: the token is rejected, or no service has current data. |
+| `degraded` | Something is wrong (a service failing or showing old data, a rate-limit pause, one system's token rejected) but some data is current. |
+| `down` | It cannot produce current data: no service has current data, or every CI system in use has its token rejected. |
 
 A service shows **old data** when its last refresh failed, or when nobody has refreshed it for longer than
 `2 x REFRESH_INTERVAL + 10 s` (the same rule the UI uses to dim a planet). That second case needs no error at
@@ -180,6 +182,7 @@ all, so a stopped refresh loop is noticed by its silence.
   "lastSuccessAt": "2026-12-06T16:20:30.000Z",
   "rateLimitedUntil": null,
   "auth": { "rejected": false },
+  "adapters": { "github": { "rateLimitedUntil": null, "auth": { "rejected": false } } },
   "githubAuthenticated": true
 }
 ```
@@ -188,13 +191,16 @@ all, so a stopped refresh loop is noticed by its silence.
 (`auth` also carries `since`, `retryAt` and `message` when it is rejected). `failing` is a service with no data
 at all; `stale` has data, but old.
 
+`adapters` has the pause and token state of each CI system that has services. The top-level `rateLimitedUntil`
+and `auth` sum them up: the latest time any pause ends, and the first rejected token (`auth.adapter` says whose).
+
 **The log says what changed, not what persists.** One line per event, never one per cycle:
 
 ```
 [aggregator] "payments" cannot be refreshed: GitHub API responded with 500     a service starts failing (or its reason changes)
 [aggregator] "payments" recovered
-[aggregator] GitHub rate limit reached; pausing refreshes until 2026-12-06T17:00:00.000Z
-[aggregator] rate limit window is over; refreshing has resumed
+[aggregator] GitHub API rate limit reached; pausing GitHub refreshes until 2026-12-06T17:00:00.000Z
+[aggregator] GitHub rate limit window is over; refreshing has resumed
 [aggregator] GitHub rejected the token (401). Check GITHUB_TOKEN: ...          error level, once per episode
 [aggregator] GitHub token accepted again; refreshing has resumed
 [health] ok -> degraded: 1 of 3 services show old data (oldest 30s).           the overall status changed

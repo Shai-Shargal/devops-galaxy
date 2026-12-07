@@ -124,8 +124,14 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
   `down`, with reasons). Log **changes, not cycles**: a service failing (and a change of reason), recovering, a pause
   starting and ending, the token rejected and accepted again, the overall status changing. Expected upstream failures
   are `warn`; `error` is only a rejected token and real bugs (with a stack). A test counts the lines over many cycles.
-- **One pause, one reason** (`pipelineAggregator.js`): `pause = { until, reason: 'rate_limit' | 'auth', cause }`.
-  A 401 is `AuthError`, a global condition (all services, retried every 5 minutes, cleared by the first success); a 404 or
+- **One pause, one reason, PER ADAPTER** (`pipelineAggregator.js`): `pauses` and `authFailures` are maps keyed by
+  `service.dataSource`, each pause `{ until, reason: 'rate_limit' | 'auth', cause }`. Never add process-wide pause state:
+  one system's limit or rejected token must not stop, or be blamed on, another. Messages take `adapter.label` (else
+  the id), never a literal "GitHub". `/api/health` has `adapters.<id>` plus the old top-level `rateLimitedUntil` (the
+  latest) and `auth` (first rejected, with `adapter`) as rollups; `down` needs no fresh service or EVERY system in use
+  rejected. A cycle where everything is held does not move `lastRefreshAt`.
+  A 401 is `AuthError`, a condition of the whole system it came from (all its services, retried every 5 minutes, cleared
+  by that system's first success); a 404 or
   plain 403 is about one repository and must stay a plain `AdapterError`. Every service a pause holds back records
   *why* in its `error`, so nothing looks untouched. An adapter's resume time is never trusted (`githubRateLimit.js` and
   `usableResumeTime`): a bad value used to be an Invalid Date that threw inside the `catch`.

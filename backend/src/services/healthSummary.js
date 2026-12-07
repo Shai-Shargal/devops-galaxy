@@ -11,8 +11,12 @@
  * The whole system is then:
  *   starting  the first refresh has not finished
  *   ok        every service is fresh and nothing is paused
- *   degraded  something is wrong (a failing or stale service, a rate limit) but some data is current
- *   down      it cannot produce current data: the token is rejected, or no service is fresh
+ *   degraded  something is wrong (a failing or stale service, a rate limit, one system's token rejected) but
+ *             some data is current
+ *   down      it cannot produce current data: no service is fresh, or EVERY system in use has its token rejected
+ *
+ * Each CI system (GitHub, GitLab, ...) has its own pause and its own token, so one being rate limited or
+ * rejected is that system's problem and is named as such; it is only "down" when nothing can be refreshed.
  */
 
 /** Same rule as the UI (frontend/src/utils/freshness.ts): overdue is age > 2 x interval + 10 s. */
@@ -42,10 +46,11 @@ function formatAge(ms) {
  * @param nowMs              the server's clock
  * @param refreshIntervalMs  how often data is meant to be refreshed, or null when unknown
  * @param lastRefreshAt      when a full refresh last finished, or null if none has
- * @param rateLimitedUntil   ISO time refreshing is paused for a rate limit, or null
- * @param auth               { rejected: false } or { rejected: true, retryAt, message, ... }
+ * @param upstreams          the CI systems that have services: [{ id, label, rateLimitedUntil, auth }], where
+ *                           rateLimitedUntil is an ISO time refreshing is paused until (or null) and auth is
+ *                           { rejected: false } or { rejected: true, retryAt, message, ... }
  */
-export function summarizeHealth({ views, nowMs, refreshIntervalMs = null, lastRefreshAt, rateLimitedUntil, auth }) {
+export function summarizeHealth({ views, nowMs, refreshIntervalMs = null, lastRefreshAt, upstreams = [] }) {
   const counts = { total: views.length, fresh: 0, stale: 0, failing: 0, pending: 0 }
   let oldestDataAgeMs = null
   for (const view of views) {
@@ -57,10 +62,12 @@ export function summarizeHealth({ views, nowMs, refreshIntervalMs = null, lastRe
   }
 
   const reasons = []
-  if (auth.rejected) {
-    reasons.push(`${auth.message} Refreshing is paused; it is retried at ${auth.retryAt}.`)
+  for (const { label, auth } of upstreams) {
+    if (auth.rejected) reasons.push(`${auth.message} Refreshing ${label} is paused; it is retried at ${auth.retryAt}.`)
   }
-  if (rateLimitedUntil) reasons.push(`GitHub rate limit reached; refreshing resumes at ${rateLimitedUntil}.`)
+  for (const { label, rateLimitedUntil } of upstreams) {
+    if (rateLimitedUntil) reasons.push(`${label} rate limit reached; refreshing resumes at ${rateLimitedUntil}.`)
+  }
   const of = `of ${counts.total} service${counts.total === 1 ? '' : 's'}`
   if (counts.failing) reasons.push(`${counts.failing} ${of} cannot be fetched.`)
   if (counts.stale) {
@@ -71,7 +78,7 @@ export function summarizeHealth({ views, nowMs, refreshIntervalMs = null, lastRe
   let status
   if (lastRefreshAt === null) status = 'starting'
   else if (counts.total === 0) status = 'ok'
-  else if (auth.rejected || counts.fresh === 0) status = 'down'
+  else if (counts.fresh === 0 || (upstreams.length > 0 && upstreams.every((u) => u.auth.rejected))) status = 'down'
   else if (reasons.length > 0) status = 'degraded'
   else status = 'ok'
 

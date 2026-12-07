@@ -18,6 +18,7 @@ function setup({ services = [makeService()], fetchPipeline, concurrency, adapter
   const calls = []
   const adapter = {
     id: 'github',
+    label: 'GitHub',
     fetchPipeline: async (service) => {
       calls.push(service.id)
       return fetchPipeline(service, calls.length)
@@ -789,5 +790,246 @@ describe('warmingUp', () => {
     assert.equal(aggregator.health().status === 'starting', aggregator.warmingUp())
     await aggregator.refreshAll()
     assert.equal(aggregator.health().status === 'starting', aggregator.warmingUp())
+  })
+})
+
+// Two CI systems at once. A pause or a rejected token belongs to ONE system: it must never stop, or be
+// blamed on, another. (The aggregator used to keep one pause for the whole process.)
+describe('two systems at once: a pause or a rejected token is per adapter', () => {
+  const gh = (id) => makeService({ id, dataSource: 'github' })
+  const gl = (id) => makeService({ id, dataSource: 'gitlab', dataSourceId: 'acme/' + id })
+  const services = [gh('gh1'), gh('gh2'), gl('gl1'), gl('gl2')]
+  const reset = new Date('2026-09-04T10:10:00Z')
+
+  /** `behaviour[adapterId]` decides each fetch; every call is recorded per adapter. */
+  function setupTwo({ behaviour, authRetryMs, refreshIntervalMs, list = services } = {}) {
+    let nowMs = Date.parse('2026-09-04T10:00:00Z')
+    const calls = { github: [], gitlab: [] }
+    const adapter = (id, label) => ({
+      id,
+      label,
+      fetchPipeline: async (service) => {
+        calls[id].push(service.id)
+        return behaviour[id](service)
+      }
+    })
+    const logged = { warn: [], error: [], info: [] }
+    const logger = {
+      ...silentLogger,
+      warn: (...a) => logged.warn.push(a.join(' ')),
+      error: (...a) => logged.error.push(a.join(' ')),
+      info: (...a) => logged.info.push(a.join(' '))
+    }
+    const aggregator = createPipelineAggregator({
+      registry: createServiceRegistry(list),
+      adapters: createAdapterRegistry([adapter('github', 'GitHub'), adapter('gitlab', 'GitLab')]),
+      now: () => new Date(nowMs),
+      logger,
+      concurrency: 1,
+      ...(authRetryMs !== undefined && { authRetryMs }),
+      ...(refreshIntervalMs !== undefined && { refreshIntervalMs })
+    })
+    return { aggregator, calls, logged, advance: (ms) => (nowMs += ms) }
+  }
+
+  const ok = (service) => Promise.resolve(pipelineFor(service))
+  const limited = () => Promise.reject(new RateLimitError('GitHub API rate limit reached', reset))
+  const rejected = (system) => () =>
+    Promise.reject(new AuthError(`${system} rejected the token (401). Check the ${system.toUpperCase()}_TOKEN setting.`))
+
+  test('a rate limit on one system does not stop the other from refreshing', async () => {
+    const { aggregator, calls, advance } = setupTwo({ behaviour: { github: limited, gitlab: ok } })
+    await aggregator.refreshAll()
+    assert.deepEqual(calls.gitlab, ['gl1', 'gl2'], 'GitLab is refreshed in the very cycle GitHub is limited')
+    assert.equal(calls.github.length, 1, 'GitHub stops at the first 429')
+    assert.equal(aggregator.view('gl1').status, 'green')
+    assert.equal(aggregator.view('gl1').error, null, 'and nothing says GitLab was held back')
+
+    advance(30_000)
+    await aggregator.refreshAll()
+    assert.equal(calls.github.length, 1, 'GitHub stays paused')
+    assert.equal(calls.gitlab.length, 4, 'GitLab keeps being refreshed every cycle during GitHub\'s pause')
+  })
+
+  test('the services a pause holds back are the pausing system\'s own, and say which system and why', async () => {
+    const { aggregator } = setupTwo({ behaviour: { github: limited, gitlab: ok } })
+    await aggregator.refreshAll()
+    assert.match(aggregator.view('gh2').error.message, /GitHub rate limit reached.*resumes at 2026-09-04T10:10:00/)
+    assert.equal(aggregator.view('gl2').error, null)
+  })
+
+  test('health reports each system\'s pause on its own, and the top-level field is "any system"', async () => {
+    const { aggregator } = setupTwo({ behaviour: { github: limited, gitlab: ok } })
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.adapters.github.rateLimitedUntil, '2026-09-04T10:10:00.000Z')
+    assert.equal(h.adapters.gitlab.rateLimitedUntil, null)
+    assert.equal(h.rateLimitedUntil, '2026-09-04T10:10:00.000Z')
+    assert.equal(h.status, 'degraded')
+    assert.match(h.reasons.join(' '), /GitHub rate limit reached/)
+    assert.doesNotMatch(h.reasons.join(' '), /GitLab/)
+  })
+
+  test('with two systems limited, the top-level "resumes at" is the later one (when everything is back), each keeps its own', async () => {
+    const until = { github: new Date('2026-09-04T10:10:00Z'), gitlab: new Date('2026-09-04T10:30:00Z') }
+    const limitUntil = (id) => () => Promise.reject(new RateLimitError('limit', until[id]))
+    const { aggregator } = setupTwo({ behaviour: { github: limitUntil('github'), gitlab: limitUntil('gitlab') } })
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.rateLimitedUntil, '2026-09-04T10:30:00.000Z')
+    assert.equal(h.adapters.github.rateLimitedUntil, '2026-09-04T10:10:00.000Z')
+    assert.equal(h.adapters.gitlab.rateLimitedUntil, '2026-09-04T10:30:00.000Z')
+    assert.match(aggregator.view('gh2').error.message, /GitHub rate limit reached.*10:10:00/, 'held GitHub service: GitHub\'s pause')
+    assert.match(aggregator.view('gl2').error.message, /GitLab rate limit reached.*10:30:00/, 'held GitLab service: GitLab\'s pause')
+  })
+
+  test('a cycle in which every system is held back does not move "last refresh"; one in which some is refreshed does', async () => {
+    const { aggregator, advance } = setupTwo({ behaviour: { github: limited, gitlab: limited } })
+    await aggregator.refreshAll()
+    const first = aggregator.health().lastRefreshAt
+    advance(30_000)
+    await aggregator.refreshAll()
+    assert.equal(aggregator.health().lastRefreshAt, first, 'both held: nothing was refreshed')
+
+    const { aggregator: mixed, advance: advanceMixed } = setupTwo({ behaviour: { github: limited, gitlab: ok } })
+    await mixed.refreshAll()
+    const before = mixed.health().lastRefreshAt
+    advanceMixed(30_000)
+    await mixed.refreshAll()
+    assert.notEqual(mixed.health().lastRefreshAt, before, 'GitLab was refreshed')
+  })
+
+  test('a pause ends for its own system, and says which one', async () => {
+    let githubLimited = true
+    const { aggregator, logged, advance } = setupTwo({
+      behaviour: { github: (s) => (githubLimited ? limited() : ok(s)), gitlab: ok }
+    })
+    await aggregator.refreshAll()
+    githubLimited = false
+    advance(11 * 60_000)
+    await aggregator.refreshAll()
+    assert.equal(aggregator.view('gh1').status, 'green')
+    assert.equal(aggregator.health().adapters.github.rateLimitedUntil, null)
+    const lines = logged.info.filter((l) => /rate limit window is over/.test(l))
+    assert.equal(lines.length, 1)
+    assert.match(lines[0], /GitHub/)
+    assert.doesNotMatch(lines[0], /GitLab/)
+  })
+
+  test('a rejected token on one system does not mark the other, and the name in the words is the right one', async () => {
+    const { aggregator, logged } = setupTwo({ behaviour: { github: ok, gitlab: rejected('GitLab') } })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.view('gh1').status, 'green')
+    assert.equal(aggregator.view('gh1').error, null)
+    assert.match(aggregator.view('gl1').error.message, /GitLab rejected the token/)
+    assert.doesNotMatch(aggregator.view('gl1').error.message, /GitHub/)
+    const h = aggregator.health()
+    assert.equal(h.adapters.gitlab.auth.rejected, true)
+    assert.deepEqual(h.adapters.github.auth, { rejected: false })
+    assert.equal(h.auth.rejected, true, 'the top-level field says "some system\'s token is rejected"')
+    assert.equal(h.auth.adapter, 'gitlab', '...and which one')
+    assert.equal(logged.error.length, 1)
+    assert.match(logged.error[0], /GitLab/)
+  })
+
+  test('a rejected token on one system, while the other is fresh, is degraded (not down), with the cause named', async () => {
+    const { aggregator } = setupTwo({ behaviour: { github: ok, gitlab: rejected('GitLab') } })
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.status, 'degraded')
+    assert.match(h.reasons[0], /GitLab rejected the token/)
+  })
+
+  test('it is down when every system in use has its token rejected', async () => {
+    const { aggregator } = setupTwo({ behaviour: { github: rejected('GitHub'), gitlab: rejected('GitLab') } })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.health().status, 'down')
+  })
+
+  test('the other system keeps its refresh cycle while one is backing off a rejected token', async () => {
+    const { aggregator, calls, advance } = setupTwo({
+      behaviour: { github: ok, gitlab: rejected('GitLab') },
+      authRetryMs: 5 * 60_000
+    })
+    await aggregator.refreshAll()
+    advance(30_000)
+    await aggregator.refreshAll()
+    advance(30_000)
+    await aggregator.refreshAll()
+    assert.equal(calls.github.length, 6, 'GitHub: both services, three cycles')
+    assert.equal(calls.gitlab.length, 1, 'GitLab: tried once, then backing off')
+    advance(5 * 60_000)
+    await aggregator.refreshAll()
+    assert.equal(calls.gitlab.length, 2, 'and tried again after the back-off')
+  })
+
+  test('one system working again does not clear the other\'s rejected token', async () => {
+    let gitlabGood = false
+    const { aggregator, logged, advance } = setupTwo({
+      behaviour: { github: rejected('GitHub'), gitlab: (s) => (gitlabGood ? ok(s) : rejected('GitLab')()) },
+      authRetryMs: 60_000
+    })
+    await aggregator.refreshAll()
+    assert.equal(aggregator.health().adapters.gitlab.auth.rejected, true)
+    gitlabGood = true
+    advance(61_000)
+    await aggregator.refreshAll()
+    const h = aggregator.health()
+    assert.equal(h.adapters.gitlab.auth.rejected, false, 'GitLab recovered')
+    assert.equal(h.adapters.github.auth.rejected, true, 'GitLab\'s success must not clear GitHub\'s problem')
+    assert.equal(logged.info.filter((l) => /accepted again/.test(l)).length, 1)
+    assert.match(logged.info.find((l) => /accepted again/.test(l)), /GitLab/)
+  })
+
+  test('a recovered token is announced once, for its own system', async () => {
+    let githubGood = false
+    const { aggregator, logged, advance } = setupTwo({
+      behaviour: { github: (s) => (githubGood ? ok(s) : rejected('GitHub')()), gitlab: ok },
+      authRetryMs: 60_000
+    })
+    await aggregator.refreshAll()
+    githubGood = true
+    advance(61_000)
+    await aggregator.refreshAll()
+    const lines = logged.info.filter((l) => /accepted again/.test(l))
+    assert.equal(lines.length, 1)
+    assert.match(lines[0], /GitHub token accepted again/)
+    assert.equal(aggregator.health().adapters.github.auth.rejected, false)
+    assert.equal(aggregator.health().auth.rejected, false)
+  })
+
+  test('two failing systems still log a handful of lines over many cycles, not one per cycle', async () => {
+    // GitLab keeps answering "limited", each time with a reset ten minutes ahead (as a real API does)
+    let clock = () => 0
+    const limitedAhead = () =>
+      Promise.reject(new RateLimitError('GitLab API rate limit reached', new Date(clock() + 10 * 60_000)))
+    const { aggregator, logged, advance } = setupTwo({
+      behaviour: { github: rejected('GitHub'), gitlab: limitedAhead },
+      refreshIntervalMs: 30_000
+    })
+    let elapsed = Date.parse('2026-09-04T10:00:00Z')
+    clock = () => elapsed
+    for (let i = 0; i < 40; i += 1) {
+      await aggregator.refreshAll()
+      advance(30_000)
+      elapsed += 30_000
+    }
+    const total = logged.error.length + logged.warn.length
+    assert.ok(total <= 6, `expected a handful of lines, got ${total}: ${[...logged.error, ...logged.warn].join(' | ')}`)
+    assert.equal(logged.error.length, 1, 'the rejected token is said once')
+  })
+
+  test('an adapter without a label is called by its id, never by someone else\'s name', async () => {
+    const aggregator = createPipelineAggregator({
+      registry: createServiceRegistry([gl('x'), gl('y')]),
+      adapters: createAdapterRegistry([{ id: 'gitlab', fetchPipeline: async () => { throw new RateLimitError('limit', reset) } }]),
+      now: () => new Date('2026-09-04T10:00:00Z'),
+      logger: silentLogger,
+      concurrency: 1
+    })
+    await aggregator.refreshAll()
+    const message = aggregator.view('y').error.message // held back by the pause, so it carries the cause
+    assert.match(message, /gitlab/i)
+    assert.doesNotMatch(message, /GitHub/)
   })
 })
