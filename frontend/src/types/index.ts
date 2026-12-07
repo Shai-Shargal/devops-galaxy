@@ -93,7 +93,6 @@ export interface LastCommit {
   hash: string
   message: string
   author: string
-  authorEmail: string
   url: string
   pushedAt: string
 }

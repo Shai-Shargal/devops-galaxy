@@ -25,11 +25,11 @@ const repos = ['acme/api', 'acme/web', 'acme/jobs']
 let fake // { server, url, requests, mode, tokenValid }
 
 function startFakeGithub() {
-  const state = { requests: [], mode: {}, tokenValid: true, clockMs: () => START }
+  const state = { requests: [], mode: {}, tokenValid: true, clockMs: () => START, attempt: 1, etagVersion: 1 }
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://fake')
     const repo = url.pathname.split('/').slice(2, 4).join('/')
-    state.requests.push({ path: url.pathname, repo, hadToken: Boolean(req.headers.authorization) })
+    state.requests.push({ path: url.pathname, repo, hadToken: Boolean(req.headers.authorization), ifNoneMatch: req.headers['if-none-match'] ?? null })
     const mode = state.mode[repo] ?? 'ok'
     const send = (status, body, headers = {}) => {
       res.writeHead(status, { 'content-type': 'application/json', ...headers })
@@ -45,6 +45,22 @@ function startFakeGithub() {
       return send(429, { message: 'secondary rate limit' }, { 'retry-after': when })
     }
     if (mode === 'ratelimit-garbage') return send(403, { message: 'rate limit' }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': 'later' })
+    // GitHub's conditional requests: a validator per response, and a bodiless 304 when it still matches
+    if (mode === 'etag') {
+      const etag = `"v${state.etagVersion}-${url.pathname}"`
+      if (req.headers['if-none-match'] === etag) return send(304, '', { etag })
+      const failing = state.etagVersion > 1
+      const body = url.pathname.endsWith('/jobs')
+        ? { jobs: [makeJob({ name: 'Build' }), makeJob({ name: 'Test', conclusion: failing ? 'failure' : 'success' })] }
+        : { workflow_runs: [makeRun({ id: state.etagVersion, conclusion: failing ? 'failure' : 'success', head_repository: { full_name: repo } })] }
+      return send(200, body, { etag })
+    }
+    // "Re-run all jobs": the SAME run id, with run_attempt raised and a new outcome
+    if (mode === 'rerun') {
+      const conclusion = state.attempt === 1 ? 'failure' : 'success'
+      if (url.pathname.endsWith('/jobs')) return send(200, { jobs: [makeJob({ name: 'Build' }), makeJob({ name: 'Test', conclusion })] })
+      return send(200, { workflow_runs: [makeRun({ id: 1, run_attempt: state.attempt, conclusion, head_repository: { full_name: repo } })] })
+    }
     if (url.pathname.endsWith('/jobs')) return send(200, { jobs: [makeJob({ name: 'Build' }), makeJob({ name: 'Test' })] })
     const conclusion = mode === 'red' ? 'failure' : 'success'
     send(200, { workflow_runs: [makeRun({ id: 1, conclusion, head_repository: { full_name: repo } })] })
@@ -117,6 +133,8 @@ beforeEach(async () => {
   fake.requests.length = 0
   fake.mode = {}
   fake.tokenValid = true
+  fake.attempt = 1
+  fake.etagVersion = 1
   await start()
 })
 
@@ -301,5 +319,47 @@ describe('the refresh loop stops', () => {
     const h = await health()
     assert.equal(h.status, 'down')
     assert.match(h.reasons.join(' '), /old data/)
+  })
+})
+
+describe('what GitHub does on a normal day (over real HTTP)', () => {
+  test('conditional requests: an unchanged repository is a 304 that costs nothing and still counts as confirmed, a change is a 200', async () => {
+    fake.mode = { 'acme/api': 'etag' }
+    await aggregator.refreshAll()
+    const first = (await services()).find((s) => s.id === 'api')
+    assert.equal(first.status, 'green')
+
+    advance(REFRESH_MS)
+    fake.requests.length = 0
+    await aggregator.refreshAll()
+    const apiRequests = fake.requests.filter((r) => r.repo === 'acme/api')
+    assert.equal(apiRequests.length, 1, 'the run list only: no jobs request when nothing changed')
+    assert.ok(apiRequests[0].ifNoneMatch, 'sent the validator it was given')
+    assert.equal((await health()).upstream.github.notModified, 1, 'GitHub answered 304')
+    const second = (await services()).find((s) => s.id === 'api')
+    assert.equal(second.status, 'green')
+    assert.ok(Date.parse(second.lastUpdated) > Date.parse(first.lastUpdated), 'a 304 still confirms the data is current')
+
+    fake.etagVersion = 2 // a new commit: a new run (id 2), so no validator matches any more
+    advance(REFRESH_MS)
+    await aggregator.refreshAll()
+    const third = (await services()).find((s) => s.id === 'api')
+    assert.equal(third.status, 'red', 'a 304 must never mask a real change')
+    assert.equal(third.pipeline.stages.test.status, 'failed')
+  })
+
+  test('a re-run that keeps the run id (only run_attempt rises) is shown as what it now is, not as the first attempt', async () => {
+    fake.mode = { 'acme/api': 'rerun' }
+    await aggregator.refreshAll()
+    const first = (await services()).find((s) => s.id === 'api')
+    assert.equal(first.status, 'red')
+    assert.equal(first.pipeline.stages.test.status, 'failed')
+
+    fake.attempt = 2 // someone clicked "Re-run all jobs" and it passed before our next poll
+    advance(REFRESH_MS)
+    await aggregator.refreshAll()
+    const second = (await services()).find((s) => s.id === 'api')
+    assert.equal(second.status, 'green')
+    assert.equal(second.pipeline.stages.test.status, 'passed', 'green run, failed stage: the two must agree')
   })
 })

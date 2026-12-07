@@ -169,7 +169,7 @@ describe('planetStateFor: reads the right fields off a service', () => {
     }) as never
   const run = (over: Record<string, unknown>) => ({
     latestRun: { number: 1, branch: 'main', status: 'running', triggeredBy: '', triggeredAt: '', completedAt: null, duration: null, stages: {}, ...over },
-    lastCommit: { hash: '', message: '', author: '', authorEmail: '', url: '', pushedAt: '' }
+    lastCommit: { hash: '', message: '', author: '', url: '', pushedAt: '' }
   })
 
   test('stale and the error message', () => {

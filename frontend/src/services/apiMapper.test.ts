@@ -21,7 +21,6 @@ const pipeline = (over: Partial<ApiPipeline> = {}): ApiPipeline => ({
     hash: 'abc123',
     message: 'Fix parsing',
     author: 'Alice',
-    authorEmail: 'alice@example.com',
     url: 'https://github.com/acme/api/commit/abc123',
     pushedAt: '2026-09-04T09:55:00Z'
   },

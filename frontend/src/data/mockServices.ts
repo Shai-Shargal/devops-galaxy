@@ -71,7 +71,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 'a1b2c3d4e5f6',
         message: 'Add product filtering UI',
         author: 'Alice Chen',
-        authorEmail: 'alice@company.com',
         url: 'https://github.com/company/frontend-service/commit/a1b2c3',
         pushedAt: '2026-09-06T09:55:00Z'
       }
@@ -110,7 +109,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 'b2c3d4e5f6g7',
         message: 'Increase rate limit to 10k/min',
         author: 'David Park',
-        authorEmail: 'david@company.com',
         url: 'https://github.com/company/api-gateway/commit/b2c3d4',
         pushedAt: '2026-09-06T08:15:00Z'
       }
@@ -149,7 +147,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 'd4e5f6g7h8i9',
         message: 'Add product image optimization',
         author: 'Frank Lee',
-        authorEmail: 'frank@company.com',
         url: 'https://github.com/company/product-service/commit/d4e5f6',
         pushedAt: '2026-09-06T10:10:00Z'
       }
@@ -188,7 +185,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 'f6g7h8i9j0k1',
         message: 'Add order status tracking webhooks',
         author: 'Henry Zhang',
-        authorEmail: 'henry@company.com',
         url: 'https://github.com/company/order-service/commit/f6g7h8',
         pushedAt: '2026-09-06T09:50:00Z'
       }
@@ -227,7 +223,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 'g7h8i9j0k1l2',
         message: 'Add Stripe webhook validation',
         author: 'Iris Kim',
-        authorEmail: 'iris@company.com',
         url: 'https://github.com/company/payment-service/commit/g7h8i9',
         pushedAt: '2026-09-06T10:05:00Z'
       }
@@ -266,7 +261,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 'h8i9j0k1l2m3',
         message: 'Add retry logic for failed notifications',
         author: 'Jack Brown',
-        authorEmail: 'jack@company.com',
         url: 'https://github.com/company/notification-service/commit/h8i9j0',
         pushedAt: '2026-09-06T09:15:00Z'
       }
@@ -308,7 +302,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 'm3n4o5p6q7r8',
         message: 'Rework ranking weights',
         author: 'Ida Moore',
-        authorEmail: 'ida@company.com',
         url: 'https://github.com/company/search-service/commit/m3n4o5',
         pushedAt: '2026-09-06T08:00:00Z'
       }
@@ -347,7 +340,6 @@ export const MOCK_SERVICES: Service[] = [
         hash: 's9t0u1v2w3x4',
         message: 'Batch stock updates',
         author: 'Kai Ross',
-        authorEmail: 'kai@company.com',
         url: 'https://github.com/company/inventory-service/commit/s9t0u1',
         pushedAt: '2026-09-06T08:00:00Z'
       }

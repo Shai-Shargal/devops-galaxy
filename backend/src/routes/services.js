@@ -68,7 +68,7 @@ export function createServicesRouter({
     res.json({
       services,
       count: services.length,
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(now()).toISOString(),
       refreshIntervalMs,
       // Nothing has been fetched yet: every planet is grey for lack of an answer, not because of one
       warmingUp: aggregator.warmingUp()

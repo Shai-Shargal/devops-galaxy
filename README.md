@@ -88,9 +88,15 @@ In live mode the galaxy is read-only (services are configured in `backend/data/s
 cd backend  && npm test                      # backend unit + HTTP tests, no network
 cd frontend && npm run typecheck && npm test # TypeScript, then the frontend tests
 cd frontend && npm run build
+cd e2e      && npm ci && npx playwright install chromium && npx playwright test   # real browser, after the build above
 ```
 
-The same steps run in CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)). This repo is also the first service in `backend/data/services.json`, so the dashboard shows its own pipeline.
+The same steps run in CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)); the frontend tests run on Node 22 and 24, the backend tests too. This repo is also the first service in `backend/data/services.json`, so the dashboard shows its own pipeline.
+
+**What the tests prove, by layer.**
+- *Backend and frontend unit tests* cover the logic, including tests that start the real server against a fake GitHub.
+- *The contract* (`contract/*.golden.json`) is what the real backend answers for eight situations (green, red, running, queued too long, waiting, no runs, repository gone, went stale). A backend test checks the API still produces exactly that file, and a frontend test maps the same file, so the two sides cannot drift apart unnoticed. After an intended API change run `cd backend && npm run contract:update` and review the diff.
+- *End-to-end tests* (`e2e/`, Playwright, Chromium only) load the built page from the real backend, which talks to an in-process fake GitHub. They check what a person sees (colours, badges, words, the one Tab stop, focus return, reduced motion, a backend that dies and comes back, a revoked token, the third-party star-field host being down). `e2e/` is a separate package with its own lockfile so Playwright never reaches the backend or the Docker image.
 
 ## How it works
 
@@ -106,7 +112,9 @@ The browser never talks to GitHub. The backend refreshes status on its own sched
 
 ```
 devops-galaxy/
-├── .github/workflows/ci.yml        CI: backend tests, frontend typecheck/tests/build
+├── .github/                        ci.yml (backend, frontend, Docker, end-to-end jobs), dependabot.yml
+├── contract/                       golden API answers shared by a backend and a frontend test
+├── e2e/                            Playwright end-to-end tests (own package)
 ├── Dockerfile, docker-compose*.yml one image (frontend + backend), compose files (+ the secrets variant)
 ├── backend/                        Node + Express API (plain JavaScript, ES modules)
 │   ├── data/services.json          which services to track

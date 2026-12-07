@@ -1,0 +1,12 @@
+{
+  "services": [
+    { "id": "ok", "name": "ok", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/ok", "workflow": "ci.yml", "dependsOn": ["failing"] },
+    { "id": "failing", "name": "failing", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/failing", "workflow": "ci.yml" },
+    { "id": "running", "name": "running", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/running", "workflow": "ci.yml" },
+    { "id": "queued-stuck", "name": "queued-stuck", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/queued-stuck", "workflow": "ci.yml", "dependsOn": ["ok"] },
+    { "id": "waiting", "name": "waiting", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/waiting", "workflow": "ci.yml" },
+    { "id": "no-runs", "name": "no-runs", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/no-runs", "workflow": "ci.yml" },
+    { "id": "gone", "name": "gone", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/gone", "workflow": "ci.yml" },
+    { "id": "flaky", "name": "flaky", "team": "E2E", "dataSource": "github", "dataSourceId": "acme/flaky", "workflow": "ci.yml" }
+  ]
+}

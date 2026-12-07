@@ -128,6 +128,63 @@ describe('fetchPipeline: jobs cache', () => {
     assert.equal(fetchImpl.calls.filter((c) => c.path.endsWith('/jobs')).length, 2)
   })
 
+  describe('a re-run keeps the run id (GitHub only raises run_attempt)', () => {
+    // "Re-run all jobs" on a finished run: same id, attempt 2. If it finishes between two of our
+    // polls, nothing in the run list looks like a new run except the attempt.
+    const attemptRun = (attempt, conclusion) =>
+      makeRun({ id: 7, run_attempt: attempt, conclusion, updated_at: `2026-09-04T10:${attempt}0:00Z` })
+    const jobsFor = (conclusion) => [makeJob({ name: 'Test', conclusion })]
+
+    function rerunnable() {
+      const state = { attempt: 1 }
+      const fetchImpl = fakeFetch((u) => {
+        const conclusion = state.attempt === 1 ? 'failure' : 'success'
+        return u.pathname.endsWith('/jobs')
+          ? jsonResponse({ jobs: jobsFor(conclusion) })
+          : jsonResponse({ workflow_runs: [attemptRun(state.attempt, conclusion)] })
+      })
+      return { state, fetchImpl, adapter: adapterWith(fetchImpl) }
+    }
+    const jobsCalls = (fetchImpl) => fetchImpl.calls.filter((c) => c.path.endsWith('/jobs')).length
+
+    test('a re-run that finished between two polls shows its own jobs, not the first attempt\'s', async () => {
+      const { state, adapter } = rerunnable()
+      const first = await adapter.fetchPipeline(makeService())
+      assert.equal(first.status, 'red')
+      assert.equal(first.stages.test.status, 'failed')
+
+      state.attempt = 2
+      const second = await adapter.fetchPipeline(makeService())
+      assert.equal(second.status, 'green')
+      assert.equal(second.stages.test.status, 'passed', 'the run is green, so its Test stage cannot still say failed')
+      assert.equal(second.jobs[0].status, 'passed')
+    })
+
+    test('the same attempt is still served from the cache (no extra jobs request)', async () => {
+      const { adapter, fetchImpl } = rerunnable()
+      await adapter.fetchPipeline(makeService())
+      await adapter.fetchPipeline(makeService())
+      assert.equal(jobsCalls(fetchImpl), 1)
+    })
+
+    test('a run with no run_attempt at all (older payloads) is cached as before', async () => {
+      const fetchImpl = fakeFetch(happyRoute({ runs: [makeRun({ id: 9 })] }))
+      const adapter = adapterWith(fetchImpl)
+      await adapter.fetchPipeline(makeService())
+      await adapter.fetchPipeline(makeService())
+      assert.equal(jobsCalls(fetchImpl), 1)
+    })
+
+    test('fetches the jobs once more after the re-run settles, then caches that attempt', async () => {
+      const { state, adapter, fetchImpl } = rerunnable()
+      await adapter.fetchPipeline(makeService())
+      state.attempt = 2
+      await adapter.fetchPipeline(makeService())
+      await adapter.fetchPipeline(makeService())
+      assert.equal(jobsCalls(fetchImpl), 2)
+    })
+  })
+
   test('keeps separate caches per service', async () => {
     const fetchImpl = fakeFetch(happyRoute())
     const adapter = adapterWith(fetchImpl)

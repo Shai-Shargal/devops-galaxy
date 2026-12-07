@@ -1,0 +1,135 @@
+{
+  "services": [
+    {
+      "id": "ok",
+      "name": "ok",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [
+        "failing"
+      ],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "failing",
+      "name": "failing",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "running",
+      "name": "running",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "queued-stuck",
+      "name": "queued-stuck",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [
+        "ok"
+      ],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "waiting",
+      "name": "waiting",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [
+        "ok",
+        "failing"
+      ],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "no-runs",
+      "name": "no-runs",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "gone",
+      "name": "gone",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "flaky",
+      "name": "flaky",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    }
+  ],
+  "count": 8,
+  "timestamp": "2026-09-04T12:00:00.000Z",
+  "refreshIntervalMs": 30000,
+  "warmingUp": true
+}

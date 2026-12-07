@@ -16,6 +16,10 @@ cd backend && npm test             # ~4 s; includes tests that spawn the real se
 cd frontend && npm run dev                              # mock data
 cd frontend && VITE_DATA_SOURCE=real npm run dev        # real backend (or open ?api=real)
 cd frontend && npm run typecheck && npm test && npm run build
+
+# contract (golden API answers) and end-to-end
+cd backend && npm run contract:update    # after an INTENDED API change: regenerates contract/*.golden.json; review the diff
+cd frontend && npm run build && cd ../e2e && npm ci && npx playwright test   # needs frontend/dist; ~45 s for 15 tests
 ```
 
 - `?api=mock` / `?api=real` in the URL overrides `VITE_DATA_SOURCE`; dev defaults to mock, production to real.
@@ -203,6 +207,32 @@ stages by those words.
 - Tests that start servers: `closeAllConnections()` before `close()`, or open keep-alive sockets and hung requests make
   the suite wait forever. Spawn the real server (`tests/serverProcess.test.js`) with a minimal env and never `--env-file`,
   so the real `.env` and token cannot reach it.
+
+## Proof: contract tests and end-to-end (`contract/`, `e2e/`)
+
+- **One golden file, two tests.** `contract/services.golden.json` (and `.warming.`) is produced by the REAL path (fake GitHub
+  `fetch` -> adapter -> aggregator -> Express, fixed clock) in `backend/tests/contract.test.js`; `frontend/src/services/contract.test.ts`
+  maps the same file. A change to the API shape fails one or both. Never hand-edit the golden files: `npm run contract:update`,
+  then read the diff. A test asserts no email appears in them (`authorEmail` is gone from the frontend types too).
+- **R9:** the jobs cache in `githubAdapter.js` is keyed `${run.id}:${run.run_attempt ?? 1}`. "Re-run all jobs" keeps the run id
+  and raises `run_attempt`; keyed by id alone, the old jobs were shown for a re-run. The `etag` and `rerun` modes of the fake GitHub in
+  `failureScenarios.test.js` cover 304 (with a token it costs nothing) and re-runs over real HTTP.
+- **`e2e/` is its own package** (own lockfile, `@playwright/test` pinned exactly: the version decides the Chromium revision).
+  Each test gets a fresh in-process fake GitHub and a fresh backend child process (minimal env, `REFRESH_INTERVAL=1000`,
+  `STATIC_DIR=frontend/dist`; `support/fixtures.ts`), and `https://edwson.com/**` is aborted so the GalaxyJS host is never contacted.
+  Set the situations with `initialModes` (a fixture option) so they are in place BEFORE the backend's first refresh; setting them
+  afterwards races it. `pollNow(page)` forces an immediate browser poll (the browser's poll floor is 5 s).
+- **Not covered by e2e:** a token that is accepted again after a revoke (the backend retries a rejected token every 5 minutes,
+  not configurable, so the test would take that long). It is covered by backend tests with a fake clock.
+- **A test that cannot fail is not a test:** each e2e scenario was proven by breaking the feature it guards (roving tabindex,
+  focus return, the reduced-motion rule, the badge, the warming-up quick poll) and watching it fail.
+- A mutant that survives may be a bad mutant: `animation: initial` is `none`, and `Services.css` has its own (redundant)
+  reduced-motion rule for the planet glow, so removing only the `index.css` rule changed nothing until the test also
+  checked the detail panel's slide-in (`animationName`). Check that a mutation changes behaviour before trusting it.
+- Playwright leaves `e2e/test-results/` and `e2e/playwright-report/` (git-ignored). Delete a stray `.playwright-mcp/` too.
+- **CI:** job `Test end-to-end` (browser download cached by the e2e lockfile hash; the report is uploaded only on failure).
+  The frontend suite runs on Node 22 and 24. Dependabot (`.github/dependabot.yml`) opens weekly grouped updates for npm
+  (backend, frontend, e2e), GitHub Actions and Docker; Actions stay pinned to commit SHAs, so review those PRs, don't just merge.
 
 ## Known gaps / next steps
 

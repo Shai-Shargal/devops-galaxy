@@ -101,6 +101,18 @@ describe('GET /api/services', () => {
     assert.ok(stamp >= before - 1 && stamp <= Date.now() + 1)
   })
 
+  test('the timestamp comes from the app\'s clock, so a fixed clock gives a reproducible response', async () => {
+    const app = createApp({
+      config, registry: createServiceRegistry(services), aggregator, logger: silentLogger,
+      now: () => Date.parse('2026-09-04T12:00:00Z')
+    })
+    const srv = app.listen(0)
+    await new Promise((resolve) => srv.once('listening', resolve))
+    const body = await (await fetch(`http://localhost:${srv.address().port}/api/services`)).json()
+    await new Promise((resolve) => srv.close(resolve))
+    assert.equal(body.timestamp, '2026-09-04T12:00:00.000Z')
+  })
+
   test('includes dependsOn on every item', async () => {
     const body = await (await api('/api/services')).json()
     assert.deepEqual(body.services.find((s) => s.id === 'ok').dependsOn, ['bad'])

@@ -57,7 +57,6 @@ function buildServiceData(
       hash: Math.random().toString(36).substring(2, 14),
       message: 'Initial mock service commit',
       author: 'Demo User',
-      authorEmail: 'demo@company.com',
       url: '#',
       pushedAt: now
     }

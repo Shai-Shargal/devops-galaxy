@@ -33,7 +33,7 @@ export function createGithubAdapter({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   now = () => new Date()
 } = {}) {
-  // serviceId -> { runId, jobs } for the last *completed* run fetched
+  // serviceId -> { attemptKey, jobs } for the last *completed* run fetched
   const completedJobsCache = new Map()
 
   // cacheKey -> { url, etag, body }: the last 200 response for that request.
@@ -147,9 +147,12 @@ export function createGithubAdapter({
       if (!picked) return null
       const { run, status } = picked
 
+      // "Re-run all jobs" keeps the run's id and only raises run_attempt, so the id alone would serve the
+      // first attempt's jobs under the re-run's conclusion (a green run with a failed Test stage)
+      const attemptKey = `${run.id}:${run.run_attempt ?? 1}`
       const cached = completedJobsCache.get(service.id)
       let jobs
-      if (cached && cached.runId === run.id) {
+      if (cached && cached.attemptKey === attemptKey) {
         jobs = cached.jobs
       } else {
         const jobsResponse = await get(
@@ -158,7 +161,7 @@ export function createGithubAdapter({
           `${service.id}:jobs`
         )
         jobs = jobsResponse.jobs ?? []
-        if (run.status === 'completed') completedJobsCache.set(service.id, { runId: run.id, jobs })
+        if (run.status === 'completed') completedJobsCache.set(service.id, { attemptKey, jobs })
         else completedJobsCache.delete(service.id)
       }
 

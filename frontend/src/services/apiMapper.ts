@@ -33,7 +33,6 @@ export interface ApiCommit {
   hash: string
   message: string
   author?: string
-  authorEmail?: string
   url?: string
   pushedAt?: string | null
 }
@@ -165,7 +164,6 @@ function mapPipeline(pipeline: ApiPipeline | null | undefined): Pipeline | null 
       hash: commit.hash,
       message: commit.message,
       author: commit.author ?? '',
-      authorEmail: commit.authorEmail ?? '',
       url: commit.url ?? '',
       pushedAt: commit.pushedAt ?? ''
     }

@@ -1,0 +1,472 @@
+{
+  "services": [
+    {
+      "id": "ok",
+      "name": "ok",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [
+        "failing"
+      ],
+      "status": "green",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def456",
+        "message": "Fix API response parsing"
+      },
+      "pipeline": {
+        "serviceId": "ok",
+        "status": "green",
+        "runState": "completed",
+        "stages": {
+          "build": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          "test": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          "deploy": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        },
+        "jobs": [
+          {
+            "name": "Build",
+            "stage": "build",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          {
+            "name": "Test",
+            "stage": "test",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          {
+            "name": "Deploy",
+            "stage": "deploy",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        ],
+        "lastCommit": {
+          "hash": "abc123def456",
+          "message": "Fix API response parsing",
+          "author": "Alice Chen",
+          "url": "https://github.com/acme/api/commit/abc123def456",
+          "pushedAt": "2026-09-04T09:55:00Z"
+        },
+        "runId": 11,
+        "runNumber": 42,
+        "runUrl": "https://github.com/acme/api/actions/runs/1001",
+        "branch": "main",
+        "triggeredBy": "alice-bot",
+        "triggeredAt": "2026-09-04T10:00:00Z",
+        "completedAt": "2026-09-04T10:25:00Z",
+        "totalDuration": 1500,
+        "fetchedAt": "2026-09-04T12:00:00.000Z"
+      }
+    },
+    {
+      "id": "failing",
+      "name": "failing",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "red",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def456",
+        "message": "Fix API response parsing"
+      },
+      "pipeline": {
+        "serviceId": "failing",
+        "status": "red",
+        "runState": "completed",
+        "stages": {
+          "build": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          "test": {
+            "status": "failed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          "deploy": {
+            "status": "skipped",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        },
+        "jobs": [
+          {
+            "name": "Build",
+            "stage": "build",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          {
+            "name": "Test",
+            "stage": "test",
+            "status": "failed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          {
+            "name": "Deploy",
+            "stage": "deploy",
+            "status": "skipped",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        ],
+        "lastCommit": {
+          "hash": "abc123def456",
+          "message": "Fix API response parsing",
+          "author": "Alice Chen",
+          "url": "https://github.com/acme/api/commit/abc123def456",
+          "pushedAt": "2026-09-04T09:55:00Z"
+        },
+        "runId": 12,
+        "runNumber": 42,
+        "runUrl": "https://github.com/acme/api/actions/runs/1001",
+        "branch": "main",
+        "triggeredBy": "alice-bot",
+        "triggeredAt": "2026-09-04T10:00:00Z",
+        "completedAt": "2026-09-04T10:25:00Z",
+        "totalDuration": 1500,
+        "fetchedAt": "2026-09-04T12:00:00.000Z"
+      }
+    },
+    {
+      "id": "running",
+      "name": "running",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "orange",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def456",
+        "message": "Fix API response parsing"
+      },
+      "pipeline": {
+        "serviceId": "running",
+        "status": "orange",
+        "runState": "running",
+        "stages": {
+          "build": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          "test": {
+            "status": "running",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": null,
+            "duration": null,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        },
+        "jobs": [
+          {
+            "name": "Build",
+            "stage": "build",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          {
+            "name": "Test",
+            "stage": "test",
+            "status": "running",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": null,
+            "duration": null,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        ],
+        "lastCommit": {
+          "hash": "abc123def456",
+          "message": "Fix API response parsing",
+          "author": "Alice Chen",
+          "url": "https://github.com/acme/api/commit/abc123def456",
+          "pushedAt": "2026-09-04T09:55:00Z"
+        },
+        "runId": 13,
+        "runNumber": 42,
+        "runUrl": "https://github.com/acme/api/actions/runs/1001",
+        "branch": "main",
+        "triggeredBy": "alice-bot",
+        "triggeredAt": "2026-09-04T11:58:00.000Z",
+        "completedAt": null,
+        "totalDuration": null,
+        "fetchedAt": "2026-09-04T12:00:00.000Z",
+        "activeForSeconds": 120,
+        "stuck": false
+      }
+    },
+    {
+      "id": "queued-stuck",
+      "name": "queued-stuck",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [
+        "ok"
+      ],
+      "status": "orange",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def456",
+        "message": "Fix API response parsing"
+      },
+      "pipeline": {
+        "serviceId": "queued-stuck",
+        "status": "orange",
+        "runState": "queued",
+        "stages": {},
+        "jobs": [],
+        "lastCommit": {
+          "hash": "abc123def456",
+          "message": "Fix API response parsing",
+          "author": "Alice Chen",
+          "url": "https://github.com/acme/api/commit/abc123def456",
+          "pushedAt": "2026-09-04T09:55:00Z"
+        },
+        "runId": 14,
+        "runNumber": 42,
+        "runUrl": "https://github.com/acme/api/actions/runs/1001",
+        "branch": "main",
+        "triggeredBy": "alice-bot",
+        "triggeredAt": "2026-09-04T09:00:00.000Z",
+        "completedAt": null,
+        "totalDuration": null,
+        "fetchedAt": "2026-09-04T12:00:00.000Z",
+        "activeForSeconds": 10800,
+        "stuck": true
+      }
+    },
+    {
+      "id": "waiting",
+      "name": "waiting",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [
+        "ok",
+        "failing"
+      ],
+      "status": "orange",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def456",
+        "message": "Fix API response parsing"
+      },
+      "pipeline": {
+        "serviceId": "waiting",
+        "status": "orange",
+        "runState": "waiting",
+        "stages": {},
+        "jobs": [],
+        "lastCommit": {
+          "hash": "abc123def456",
+          "message": "Fix API response parsing",
+          "author": "Alice Chen",
+          "url": "https://github.com/acme/api/commit/abc123def456",
+          "pushedAt": "2026-09-04T09:55:00Z"
+        },
+        "runId": 15,
+        "runNumber": 42,
+        "runUrl": "https://github.com/acme/api/actions/runs/1001",
+        "branch": "main",
+        "triggeredBy": "alice-bot",
+        "triggeredAt": "2026-09-04T11:50:00.000Z",
+        "completedAt": null,
+        "totalDuration": null,
+        "fetchedAt": "2026-09-04T12:00:00.000Z",
+        "activeForSeconds": 600,
+        "stuck": false
+      }
+    },
+    {
+      "id": "no-runs",
+      "name": "no-runs",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "no_runs"
+    },
+    {
+      "id": "gone",
+      "name": "gone",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "error": "Repository or workflow not found (404). It may not exist, or it is private and no token with access is configured.",
+      "unknownReason": "error"
+    },
+    {
+      "id": "flaky",
+      "name": "flaky",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://github.com/acme/api",
+      "documentation": "",
+      "dataSource": "github",
+      "dependsOn": [],
+      "status": "red",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def456",
+        "message": "Fix API response parsing"
+      },
+      "pipeline": {
+        "serviceId": "flaky",
+        "status": "red",
+        "runState": "completed",
+        "stages": {
+          "build": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          "test": {
+            "status": "failed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          "deploy": {
+            "status": "skipped",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        },
+        "jobs": [
+          {
+            "name": "Build",
+            "stage": "build",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          {
+            "name": "Test",
+            "stage": "test",
+            "status": "failed",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          },
+          {
+            "name": "Deploy",
+            "stage": "deploy",
+            "status": "skipped",
+            "startedAt": "2026-09-04T10:00:00Z",
+            "completedAt": "2026-09-04T10:05:30Z",
+            "duration": 330,
+            "url": "https://github.com/acme/api/actions/runs/1001/job/1"
+          }
+        ],
+        "lastCommit": {
+          "hash": "abc123def456",
+          "message": "Fix API response parsing",
+          "author": "Alice Chen",
+          "url": "https://github.com/acme/api/commit/abc123def456",
+          "pushedAt": "2026-09-04T09:55:00Z"
+        },
+        "runId": 16,
+        "runNumber": 42,
+        "runUrl": "https://github.com/acme/api/actions/runs/1001",
+        "branch": "main",
+        "triggeredBy": "alice-bot",
+        "triggeredAt": "2026-09-04T10:00:00Z",
+        "completedAt": "2026-09-04T10:25:00Z",
+        "totalDuration": 1500,
+        "fetchedAt": "2026-09-04T12:00:00.000Z"
+      },
+      "stale": true,
+      "error": "GitHub API responded with 502"
+    }
+  ],
+  "count": 8,
+  "timestamp": "2026-09-04T12:00:00.000Z",
+  "refreshIntervalMs": 30000,
+  "warmingUp": false
+}
