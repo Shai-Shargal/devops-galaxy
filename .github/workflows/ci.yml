@@ -100,7 +100,9 @@ jobs:
   # the lockfile; its system libraries are installed on every run (--with-deps). Nothing here needs a secret.
   e2e-test:
     name: Test end-to-end
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: that is Ubuntu 26.04 now, which Playwright 1.58 cannot install a browser on.
+    # Pinned to a release it supports; move it when Playwright is bumped.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
