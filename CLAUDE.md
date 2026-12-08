@@ -86,6 +86,22 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
   never falls through to a file, dotfiles ignored.
 - **TypeScript 7 does not load `@types/*` implicitly:** test files need `/// <reference types="node" />`.
 
+## Code structure and maintainability
+
+- **One responsibility per module, judged by cohesion, not line count.** A file is a problem when unrelated reasons
+  make you change it, or you must read all of it to change one part. A long cohesive file is fine; so is not splitting
+  one into tiny files that only make sense together. Give each module a small, clear interface.
+- **Keep the layers apart:** adapters (HTTP), mappings (pure: upstream data to our model, plus that system's
+  services.json rules), aggregation (state, scheduling, health), configuration (env parsing), routes (response
+  shape), presentation (React renders; decisions live in pure utils). New logic goes in the layer that owns it.
+- **Before adding significant behaviour to an already complex file,** say whether it should be split first, and propose
+  that as its own step.
+- **No abstraction for a single or hypothetical use.** Share code when the copies must change together, not because they
+  look alike: each CI system's error and status rules differ on purpose. Delete unused code.
+- **A rule duplicated between backend and frontend needs a test that fails when the copies differ** (like MAX_SERVICES).
+- **Refactors change structure only:** a separate commit from behaviour changes, existing tests pass without weakened
+  assertions, golden files unchanged. If nothing tests the behaviour being moved, add that test first.
+
 ## Rules that are easy to break
 
 - **The animation loop writes the DOM directly** (`hooks/useAnimation.ts`: planet `transform`, dependency-line
