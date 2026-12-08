@@ -40,6 +40,9 @@ export function createConditionalGet({ system, apiUrl, headers, rateHeaderPrefix
    * URL is cached, and a 304 returns that cached body.
    */
   async function get(path, params = {}, cacheKey = null) {
+    // The timeout covers the whole exchange, so it can fire before the answer or while its body arrives
+    const timedOut = (err) => new AdapterError(`${system} request failed: timed out after ${timeoutMs}ms`, { cause: err })
+
     const url = new URL(`${apiUrl}${path}`)
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value))
 
@@ -52,8 +55,8 @@ export function createConditionalGet({ system, apiUrl, headers, rateHeaderPrefix
     try {
       response = await fetchImpl(url, { headers: requestHeaders, signal: AbortSignal.timeout(timeoutMs) })
     } catch (err) {
-      const reason = err.name === 'TimeoutError' ? `timed out after ${timeoutMs}ms` : err.message
-      throw new AdapterError(`${system} request failed: ${reason}`, { cause: err })
+      if (err.name === 'TimeoutError') throw timedOut(err)
+      throw new AdapterError(`${system} request failed: ${err.message}`, { cause: err })
     }
 
     counters.requests += 1
@@ -67,8 +70,14 @@ export function createConditionalGet({ system, apiUrl, headers, rateHeaderPrefix
     }
 
     if (response.ok) {
-      // A body that is not JSON is deliberately not an AdapterError: the aggregator logs it with a stack
-      const body = await response.json()
+      let body
+      try {
+        body = await response.json()
+      } catch (err) {
+        if (err.name === 'TimeoutError') throw timedOut(err)
+        // A body that is not JSON is deliberately not an AdapterError: the aggregator logs it with a stack
+        throw err
+      }
       const etag = response.headers.get('etag')
       if (cacheKey && etag) etagCache.set(cacheKey, { url: url.href, etag, body })
       return body

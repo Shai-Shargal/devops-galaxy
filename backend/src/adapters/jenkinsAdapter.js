@@ -77,16 +77,13 @@ export function createJenkinsAdapter({
     timeoutMs
   })
 
-  /** GET JSON. A login page from a proxy, or a body that stalls, is an expected failure, not a bug. */
+  /** GET JSON. A login page from a proxy is an expected failure, not a bug. */
   async function ask(path, params, cacheKey) {
     try {
       return await http.get(path, params, cacheKey)
     } catch (err) {
       if (err instanceof SyntaxError) {
         throw new AdapterError('Jenkins request failed: the answer was not JSON (a login page in front of Jenkins?)', { cause: err })
-      }
-      if (err.name === 'TimeoutError') {
-        throw new AdapterError(`Jenkins request failed: timed out after ${timeoutMs}ms`, { cause: err })
       }
       throw err
     }

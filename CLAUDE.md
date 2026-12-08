@@ -307,7 +307,5 @@ stages by those words.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
 - The Docker CI job (`Test Docker image`) runs on GitHub (Linux) and passes; what is still unverified on Linux is the Docker-secrets token file being readable by uid 1000.
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
-- A timeout while GitHub or GitLab is still sending the body is logged as an unexpected error with a stack (the shared
-  helper only wraps the request itself; Jenkins handles it).
 - `/api/dependencies` and `/api/refresh` from the design docs are not built.
 - The 3MB `Trace-*.json.gz` is still in git history (untracked and ignored now).
