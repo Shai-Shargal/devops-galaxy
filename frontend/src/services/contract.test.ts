@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { mapApiServices, computeFreshness } from './apiMapper.ts'
 import { planetStateFor } from '../utils/planetState.ts'
 import { pickPollInterval, WARMING_POLL_MS } from '../utils/pollInterval.ts'
+import { stageNote, isBlankForJenkins } from '../utils/detailRows.ts'
 
 const load = (file: string): unknown =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../../contract/${file}`, import.meta.url)), 'utf8'))
@@ -27,7 +28,7 @@ describe('the backend response, mapped', () => {
   const stateOf = (id: string) => planetStateFor(byId[id], { warmingUp: false, overdue: false })
 
   test('every service maps, in the backend\'s order, with the dependencies the backend sent', () => {
-    assert.deepEqual(services.map((s) => s.id), ['ok', 'failing', 'running', 'queued-stuck', 'waiting', 'no-runs', 'gone', 'flaky', 'on-gitlab'])
+    assert.deepEqual(services.map((s) => s.id), ['ok', 'failing', 'running', 'queued-stuck', 'waiting', 'no-runs', 'gone', 'flaky', 'on-gitlab', 'on-jenkins', 'jenkins-freestyle'])
     assert.deepEqual(byId.ok.dependencies, ['failing'])
     assert.deepEqual(byId.waiting.dependencies, ['ok', 'failing'])
   })
@@ -36,7 +37,7 @@ describe('the backend response, mapped', () => {
     const colours = Object.fromEntries(services.map((s) => [s.id, s.status]))
     assert.deepEqual(colours, {
       ok: 'green', failing: 'red', running: 'orange', 'queued-stuck': 'orange', waiting: 'orange',
-      'no-runs': 'unknown', gone: 'unknown', flaky: 'red', 'on-gitlab': 'red'
+      'no-runs': 'unknown', gone: 'unknown', flaky: 'red', 'on-gitlab': 'red', 'on-jenkins': 'red', 'jenkins-freestyle': 'green'
     })
   })
 
@@ -84,12 +85,37 @@ describe('the backend response, mapped', () => {
     assert.match(service.pipeline!.lastCommit.url, /^https:\/\/gitlab\.com\/.*\/-\/commit\//)
   })
 
+  test('a Jenkins Pipeline maps through the same path: source, branch, stages, commit without a link', () => {
+    const service = byId['on-jenkins']
+    assert.equal(service.dataSource, 'jenkins')
+    assert.equal(stateOf('on-jenkins').kind, 'normal')
+    const run = service.pipeline!.latestRun
+    assert.equal(run.status, 'failed')
+    assert.equal(run.number, 42)
+    assert.equal(run.branch, 'main')
+    assert.equal(run.stages.test?.status, 'failed')
+    assert.equal(run.stages.deploy?.status, 'skipped')
+    assert.equal(service.pipeline!.lastCommit.message, 'fix: retry the payment')
+    assert.equal(service.pipeline!.lastCommit.url, '')
+    assert.equal(stageNote('jenkins', Object.keys(run.stages).length), null)
+  })
+
+  test('a Jenkins freestyle job: no stages (and says so), no branch, no repository link', () => {
+    const service = byId['jenkins-freestyle']
+    const run = service.pipeline!.latestRun
+    assert.equal(run.status, 'passed')
+    assert.deepEqual(run.stages, {})
+    assert.ok(stageNote(service.dataSource, 0))
+    assert.equal(isBlankForJenkins(service.dataSource, run.branch), true)
+    assert.equal(service.repository, '')
+  })
+
   test('freshness is measured on the response\'s own clock, and says it is not warming up', () => {
     const freshness = computeFreshness(body)
     assert.equal(freshness.warmingUp, false)
     assert.equal(freshness.refreshIntervalMs, 30_000)
     assert.equal(freshness.dataAgeMs, 0)
-    assert.equal(Object.keys(freshness.serviceAgesMs ?? {}).length, 8, 'every service that was fetched; "gone" never was')
+    assert.equal(Object.keys(freshness.serviceAgesMs ?? {}).length, 10, 'every service that was fetched; "gone" never was')
   })
 })
 

@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { githubServiceRules } from '../adapters/githubMapping.js'
 import { gitlabServiceRules } from '../adapters/gitlabMapping.js'
+import { jenkinsServiceRules } from '../adapters/jenkinsMapping.js'
 
 /**
  * The most services the dashboard supports. The frontend's galaxy layout is
@@ -43,7 +44,11 @@ function optionalString(service, field, where) {
  * a self-hosted instance.
  */
 export function parseServices(raw, { supportedSources, maxServices = MAX_SERVICES, webUrls = {} }) {
-  const rulesBySource = { github: githubServiceRules(), gitlab: gitlabServiceRules(webUrls.gitlab) }
+  const rulesBySource = {
+    github: githubServiceRules(),
+    gitlab: gitlabServiceRules(webUrls.gitlab),
+    jenkins: jenkinsServiceRules(webUrls.jenkins)
+  }
 
   if (!raw || !Array.isArray(raw.services)) {
     throw new Error('services config must be an object with a "services" array')

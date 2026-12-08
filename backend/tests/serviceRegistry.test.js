@@ -223,3 +223,26 @@ describe('GitLab entries', () => {
     assert.throws(() => parseServices({ services: [valid({ dataSource: 'bitbucket' })] }, { supportedSources: ['bitbucket'] }), /no rules for dataSource "bitbucket"/)
   })
 })
+
+describe('Jenkins entries', () => {
+  const options_ = { supportedSources: ['github', 'jenkins'], webUrls: { jenkins: 'https://ci.example.com' } }
+  const jk = (over = {}) => valid({ dataSource: 'jenkins', dataSourceId: 'team/api', ...over })
+
+  test('are accepted, with no repository link unless one is given', () => {
+    const [s] = parseServices({ services: [jk()] }, options_)
+    assert.equal(s.dataSource, 'jenkins')
+    assert.equal(s.repository, '')
+    const [linked] = parseServices({ services: [jk({ repository: 'https://example.com/x' })] }, options_)
+    assert.equal(linked.repository, 'https://example.com/x')
+  })
+
+  test('without JENKINS_URL the start fails, saying what to set', () => {
+    assert.throws(() => parseServices({ services: [jk()] }, { supportedSources: ['jenkins'] }), /service "api".*JENKINS_URL/)
+  })
+
+  test('follow Jenkins\' rules, not GitHub\'s', () => {
+    assert.doesNotThrow(() => parseServices({ services: [jk({ dataSourceId: 'api' })] }, options_))
+    assert.throws(() => parseServices({ services: [jk({ dataSourceId: 'a//b' })] }, options_), /job path/)
+    assert.throws(() => parseServices({ services: [jk({ workflow: 'ci.yml' })] }, options_), /workflow.*GitHub/)
+  })
+})

@@ -552,9 +552,137 @@
         "totalDuration": 330,
         "fetchedAt": "2026-09-04T12:00:00.000Z"
       }
+    },
+    {
+      "id": "on-jenkins",
+      "name": "on-jenkins",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://example.com/acme/api",
+      "documentation": "",
+      "dataSource": "jenkins",
+      "dependsOn": [],
+      "status": "red",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def4567890abc123def4567890abc123de",
+        "message": "fix: retry the payment"
+      },
+      "pipeline": {
+        "serviceId": "on-jenkins",
+        "status": "red",
+        "runState": "completed",
+        "stages": {
+          "build": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:30:00.000Z",
+            "completedAt": "2026-09-04T10:31:00.000Z",
+            "duration": 60,
+            "url": "http://jenkins.test/job/team/job/api/job/main/42/"
+          },
+          "test": {
+            "status": "failed",
+            "startedAt": "2026-09-04T10:31:00.000Z",
+            "completedAt": "2026-09-04T10:32:00.000Z",
+            "duration": 60,
+            "url": "http://jenkins.test/job/team/job/api/job/main/42/"
+          },
+          "deploy": {
+            "status": "skipped",
+            "startedAt": null,
+            "completedAt": null,
+            "duration": null,
+            "url": "http://jenkins.test/job/team/job/api/job/main/42/"
+          }
+        },
+        "jobs": [
+          {
+            "name": "Build",
+            "stage": "build",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:30:00.000Z",
+            "completedAt": "2026-09-04T10:31:00.000Z",
+            "duration": 60,
+            "url": "http://jenkins.test/job/team/job/api/job/main/42/"
+          },
+          {
+            "name": "Test",
+            "stage": "test",
+            "status": "failed",
+            "startedAt": "2026-09-04T10:31:00.000Z",
+            "completedAt": "2026-09-04T10:32:00.000Z",
+            "duration": 60,
+            "url": "http://jenkins.test/job/team/job/api/job/main/42/"
+          },
+          {
+            "name": "Deploy",
+            "stage": "deploy",
+            "status": "skipped",
+            "startedAt": null,
+            "completedAt": null,
+            "duration": null,
+            "url": "http://jenkins.test/job/team/job/api/job/main/42/"
+          }
+        ],
+        "lastCommit": {
+          "hash": "abc123def4567890abc123def4567890abc123de",
+          "message": "fix: retry the payment",
+          "author": "Dana Developer",
+          "url": "",
+          "pushedAt": "2026-09-04T10:29:00.000Z"
+        },
+        "runId": 42,
+        "runNumber": 42,
+        "runUrl": "http://jenkins.test/job/team/job/api/job/main/42/",
+        "branch": "main",
+        "triggeredBy": "dana",
+        "triggeredAt": "2026-09-04T10:30:00.000Z",
+        "completedAt": "2026-09-04T10:35:00.000Z",
+        "totalDuration": 300,
+        "fetchedAt": "2026-09-04T12:00:00.000Z"
+      }
+    },
+    {
+      "id": "jenkins-freestyle",
+      "name": "jenkins-freestyle",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "",
+      "documentation": "",
+      "dataSource": "jenkins",
+      "dependsOn": [],
+      "status": "green",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def4567890abc123def4567890abc123de",
+        "message": "fix: retry the payment"
+      },
+      "pipeline": {
+        "serviceId": "jenkins-freestyle",
+        "status": "green",
+        "runState": "completed",
+        "stages": {},
+        "jobs": [],
+        "lastCommit": {
+          "hash": "abc123def4567890abc123def4567890abc123de",
+          "message": "fix: retry the payment",
+          "author": "Dana Developer",
+          "url": "",
+          "pushedAt": "2026-09-04T10:29:00.000Z"
+        },
+        "runId": 7,
+        "runNumber": 7,
+        "runUrl": "http://jenkins.test/job/team/job/nightly/7/",
+        "branch": null,
+        "triggeredBy": "dana",
+        "triggeredAt": "2026-09-04T10:30:00.000Z",
+        "completedAt": "2026-09-04T10:35:00.000Z",
+        "totalDuration": 300,
+        "fetchedAt": "2026-09-04T12:00:00.000Z"
+      }
     }
   ],
-  "count": 9,
+  "count": 11,
   "timestamp": "2026-09-04T12:00:00.000Z",
   "refreshIntervalMs": 30000,
   "warmingUp": false

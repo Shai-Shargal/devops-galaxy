@@ -1,7 +1,7 @@
 # DevOps Galaxy: working notes
 
 A dashboard that shows CI/CD health as planets in a rotating spiral galaxy: **React + Vite + TypeScript**
-frontend, **Node + Express (plain JS, ES modules)** backend that reads GitHub Actions. No database: the
+frontend, **Node + Express (plain JS, ES modules)** backend that reads GitHub Actions, GitLab CI and Jenkins. No database: the
 backend keeps status in memory. `README.md` and `backend/README.md` describe the product; **`docs/` are the
 original design intent and have drifted** (e.g. canvas/SVG vs GalaxyJS + DOM), so trust the code and the READMEs.
 
@@ -19,7 +19,7 @@ cd frontend && npm run typecheck && npm test && npm run build
 
 # contract (golden API answers) and end-to-end
 cd backend && npm run contract:update    # after an INTENDED API change: regenerates contract/*.golden.json; review the diff
-cd frontend && npm run build && cd ../e2e && npm ci && npx playwright test   # needs frontend/dist; ~45 s for 15 tests
+cd frontend && npm run build && cd ../e2e && npm ci && npx playwright test   # needs frontend/dist; ~50 s for 20 tests
 ```
 
 - `?api=mock` / `?api=real` in the URL overrides `VITE_DATA_SOURCE`; dev defaults to mock, production to real.
@@ -32,7 +32,7 @@ cd frontend && npm run build && cd ../e2e && npm ci && npx playwright test   # n
   Mutation-tested: each of those fails when its protection is removed. Two checks first passed vacuously (`touch /app/x`
   fails for a non-root user anyway; `CapEff` is 0 for any non-root process): test the thing the protection changes.
   The image was also scanned for the token by hand (a canary as positive control).
-- **CI** (`.github/workflows/ci.yml`): backend tests on Node **22 and 24**, frontend typecheck + tests + build on 24.
+- **CI** (`.github/workflows/ci.yml`): backend tests and frontend typecheck + tests + build on Node **22 and 24**.
   The local Node may be newer, and **Node 22 has caught what a newer Node hid** (an unref'd `AbortSignal.timeout`
   timer). Before pushing, run both suites on both versions without installing anything:
   `npx -y node@22 -e "console.log(process.execPath)"` prints a binary; run `<that> --test` in `backend/` and
@@ -57,14 +57,15 @@ cd frontend && npm run build && cd ../e2e && npm ci && npx playwright test   # n
 ## Architecture in one screen
 
 ```
-Browser ── GET /api/services?include=pipeline ──▶ Express ── conditional GETs (ETag) ──▶ GitHub Actions API
+Browser ── GET /api/services?include=pipeline ──▶ Express ── conditional GETs (ETag) ──▶ GitHub, GitLab, Jenkins
  polls at refreshIntervalMs (30s fallback)                    in-memory status, refreshed in the background
 ```
 
-- **Adapters** (`backend/src/adapters`): GitHub and GitLab, each an HTTP adapter plus a pure mapping module; both use
+- **Adapters** (`backend/src/adapters`): GitHub, GitLab and Jenkins, each an HTTP adapter plus a pure mapping module; all use
   `conditionalGet.js` and `stages.js`. An adapter has `id`, `label`, `fetchPipeline(service)` (the SAME pipeline shape,
   or null), `stats()`, and throws `AuthError` / `RateLimitError` / `AdapterError`. Its `services.json` rules live in its
-  mapping module (`githubServiceRules`, `gitlabServiceRules`). GitLab is registered only when a service or a token asks.
+  mapping module (`githubServiceRules`, `gitlabServiceRules`, `jenkinsServiceRules`). GitLab is registered only when a
+  service or a token asks, Jenkins only when a service does.
 - **Backend** (`backend/src`): `server.js` wires everything; `services/serviceRegistry.js` validates the service
   list; `services/pipelineAggregator.js` owns status (stale-on-failure, rate-limit pause); `adapters/githubAdapter.js`
   does HTTP; `adapters/githubMapping.js` is pure (status rules, stage grouping). A request **never** triggers a
@@ -256,6 +257,24 @@ stages by those words.
 - Not verified: a private project with a real token, a self-hosted instance, pipelines over 100 jobs (only the first
   page is read). A manual job's planet says "waiting for approval".
 
+## Jenkins (public data checked on a real server; no credentials ever used against one)
+
+- `ci.jenkins.io` is useless for shapes: anonymous `*/api/json` answers **200 `{}`** (even for a job that does not
+  exist) and `wfapi` 403. So an answer without `builds` or `jobs` is an error, never "no runs". Shapes were checked
+  anonymously on `ci-builds.apache.org`.
+- A Jenkins behind Tomcat answers **400 to raw `[ ] { }`** in the query, and `fetch` does not encode them: pass `tree`
+  through `URLSearchParams`.
+- A branch `a/b` is the job `a%2Fb`, so its URL carries `%252F`.
+- After a failure, a **Declarative Pipeline reports every later stage FAILED** (same error, ~5 ms) though none ran;
+  shown as skipped. `Declarative: ...` stages and a plain checkout are not "build". Both found with real data, not the fake.
+- **Never request a URL Jenkins sends** (`build.url`): the Basic credentials would go with it. Build every URL from
+  `JENKINS_URL`.
+- 401 is `AuthError`; **403 is not** (it can be one job the user may not read).
+- No stage view (freestyle, no plugin: 404) means `stages: {}` and a sentence in the panel (`utils/detailRows.ts`, only
+  for `jenkins`), never an invented stage.
+- Not verified on a real server: authentication, `input` steps, queued builds, a self-hosted instance with a path
+  prefix, self-signed TLS (unsupported).
+
 ## Known gaps / next steps
 
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
@@ -266,6 +285,9 @@ stages by those words.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
 - The Docker CI job (`Test Docker image`) runs on GitHub (Linux) and passes; what is still unverified on Linux is the Docker-secrets token file being readable by uid 1000.
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
-- Jenkins is not built (GitHub Actions and GitLab CI are supported). `/api/dependencies` and
-  `/api/refresh` from the design docs are not built.
+- All adapters share one refresh pool (5), so a **hung** system delays the others: measured, 20 hung Jenkins jobs listed
+  first hold GitHub back 4 timeouts (40 s at the real 10 s), and the next cycle waits too.
+- A timeout while GitHub or GitLab is still sending the body is logged as an unexpected error with a stack (the shared
+  helper only wraps the request itself; Jenkins handles it).
+- `/api/dependencies` and `/api/refresh` from the design docs are not built.
 - The 3MB `Trace-*.json.gz` is still in git history (untracked and ignored now).

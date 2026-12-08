@@ -526,6 +526,13 @@
   margin-top: 8px;
 }
 
+.stages-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #9ca3af;
+}
+
 .stage {
   display: flex;
   align-items: center;

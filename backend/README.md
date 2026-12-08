@@ -1,8 +1,8 @@
 # DevOps Galaxy Backend
 
 Express API that aggregates CI/CD pipeline status for the services listed in
-[`data/services.json`](data/services.json). It supports **GitHub Actions** and **GitLab CI**
-(see "GitLab"); Jenkins is planned (see `docs/04-architecture.md`).
+[`data/services.json`](data/services.json). It supports **GitHub Actions**, **GitLab CI** (see "GitLab")
+and **Jenkins** (see "Jenkins").
 
 ## Run it
 
@@ -34,6 +34,8 @@ curl localhost:3000/api/services/vite/pipeline
 | `GITHUB_TOKEN_FILE` | _unset_ | A file holding just the token (a Docker secret: `/run/secrets/github_token`). Wins over `GITHUB_TOKEN`, keeps the token out of the process environment (where `docker inspect` shows it), and stops the start if the file is missing, empty or holds more than the token. The log says which source was used, never the token. |
 | `GITLAB_TOKEN`, `GITLAB_TOKEN_FILE` | _unset_ | Optional for public projects, required for private ones: a token with the `read_api` scope. The `_FILE` form works like GitHub's. |
 | `GITLAB_API_URL` | `https://gitlab.com/api/v4` | For a self-hosted GitLab. Repository links follow it. User, password or query in the URL are refused. |
+| `JENKINS_URL` | _unset_ | Your Jenkins, path prefix included (`https://example.com/jenkins`). Required when a service uses `"dataSource": "jenkins"`. User, password or query in the URL are refused. Use `https`: over plain `http` the token travels unencrypted. |
+| `JENKINS_USER`, `JENKINS_TOKEN`, `JENKINS_TOKEN_FILE` | _unset_ | A user with read access and that user's **API token** (not the password). Set both or neither; one alone stops the start. The `_FILE` form works like GitHub's. |
 | `REFRESH_INTERVAL` | `30000`; `300000` when GitHub services have no token | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
 | `STUCK_AFTER_MINUTES` | `60` | A queued, waiting or running run older than this is reported as `stuck` (5 to 10080). One value for every service: a legitimately long pipeline needs a larger one. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API. |
@@ -92,6 +94,44 @@ branch, and setting it is refused. How it is read:
   without a token, a `304` still counted against the limit (500 requests/minute when measured).
 - **Limits:** only the first 100 jobs of a pipeline are read, so a larger one can miss jobs in its stages.
   Self-hosted instances and private projects have been exercised only against a fake.
+
+### Jenkins
+
+```json
+{
+  "id": "billing",
+  "name": "Billing",
+  "team": "Billing Team",
+  "dataSource": "jenkins",
+  "dataSourceId": "billing-team/billing",
+  "branch": "main",
+  "repository": "https://github.com/my-org/billing"
+}
+```
+
+`dataSourceId` is the job's path, folders included (`folder/job`, which is `/job/folder/job/job/` on Jenkins). For a
+multibranch project give the project's path; `branch` picks the branch job. There is no `workflow`. Jenkins does not say
+where the code lives, so there is a repository link only if you set `repository`. How it is read:
+
+- **Colour:** `SUCCESS` green; `FAILURE` and `UNSTABLE` (tests failed) red; a running or queued build orange;
+  `ABORTED` and `NOT_BUILT` are passed over for an older build. A build paused on an `input` step shows as waiting.
+  While a build runs, it is shown rather than the next one queued behind it.
+- **Stages:** from the **Pipeline Stage View** plugin (`wfapi/describe`), sorted into build / test / deploy by name.
+  Jenkins' own `Declarative: ...` stages and a plain checkout do not count as building. After a failure, a Declarative
+  Pipeline reports every later stage as failed although none ran; those are shown as skipped (recognised by the same
+  error and under 100 ms of run time).
+- **Without that plugin, or for a freestyle job:** the planet shows the build's status and the panel says there are no
+  stages. None is made up.
+- **Cost:** two requests per service per refresh (three for multibranch), one less once a finished build's stages have
+  been read. Jenkins sends no ETags, so every refresh is a full read.
+- **Errors:** `401` means the credentials are rejected, so all of Jenkins pauses. `403` and `404` are about one job. An
+  answer with no build list (for example `{}`) is an error, not "no runs".
+- **Security:** every request URL is built from `JENKINS_URL`; links in Jenkins' answers are never followed. No email
+  addresses are requested, and a name that looks like one is dropped.
+- **Limits:** polling only (no webhooks); self-signed TLS certificates are not supported (Node can be told to trust
+  your CA with `NODE_EXTRA_CA_CERTS`, not tried here); only the 20 newest builds are looked at; with shared libraries the
+  commit shown can be the library's. Authentication, `input` steps, queued builds and self-hosted setups have been
+  exercised only against a fake: the reading of public jobs was checked on a real server.
 
 ### How many services
 
@@ -158,7 +198,10 @@ job is still listed under `jobs` so nothing is hidden.
   marked `"stale": true` with the error message.
 - **A pause and a rejected token belong to one CI system.** Each adapter has its own, so one system being limited
   or rejecting its token never stops, or is blamed on, another. The examples below are GitHub's; GitLab behaves the
-  same, with its own `Retry-After` / `RateLimit-Reset` headers and `GITLAB_TOKEN`.
+  same, with its own `Retry-After` / `RateLimit-Reset` headers and `GITLAB_TOKEN`, and Jenkins with its credentials.
+- **A system that hangs can still slow the others.** All services share one pool of 5 requests at a time, and a
+  request is given up after 10 s. Services of a hung system that are listed first delay the rest by 10 s for every 5 of
+  them, and the next cycle waits until this one is done.
 - **Rate limit:** that system's refreshing pauses until GitHub's reset time (`Retry-After`, given as seconds or as
   an HTTP date, or `x-ratelimit-reset`; an unusable value means 60 s, and nothing is believed beyond
   2 hours). Every service the pause holds back says so in its `error`
@@ -273,8 +316,8 @@ Implemented (details in [`docs/06-api-design.md`](../docs/06-api-design.md)):
 - `GET /api/services/:id`
 - `GET /api/services/:id/pipeline`
 
-Not yet implemented: `GET /api/dependencies`, `POST /api/refresh`, the Jenkins
-adapter, persistence (state lives in memory and is rebuilt on start).
+Not yet implemented: `GET /api/dependencies`, `POST /api/refresh`,
+persistence (state lives in memory and is rebuilt on start).
 
 ## Layout
 
@@ -298,6 +341,8 @@ src/
     ├── githubRateLimit.js       pure: when may we ask again (Retry-After seconds or date, reset epoch)
     ├── githubMapping.js         pure: run/job -> status, stages, pipeline shape, services.json rules
     ├── gitlabAdapter.js         HTTP: pipelines + jobs, auth, rate limits, jobs cache
-    └── gitlabMapping.js         pure: the same for GitLab
+    ├── gitlabMapping.js         pure: the same for GitLab
+    ├── jenkinsAdapter.js        HTTP: job, queue, stage view, auth, stages cache
+    └── jenkinsMapping.js        pure: the same for Jenkins
 tests/                           node:test, one file per module
 ```

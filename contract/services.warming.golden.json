@@ -141,9 +141,39 @@
       "lastCommit": null,
       "pipeline": null,
       "unknownReason": "not_fetched"
+    },
+    {
+      "id": "on-jenkins",
+      "name": "on-jenkins",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://example.com/acme/api",
+      "documentation": "",
+      "dataSource": "jenkins",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
+    },
+    {
+      "id": "jenkins-freestyle",
+      "name": "jenkins-freestyle",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "",
+      "documentation": "",
+      "dataSource": "jenkins",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
     }
   ],
-  "count": 9,
+  "count": 11,
   "timestamp": "2026-09-04T12:00:00.000Z",
   "refreshIntervalMs": 30000,
   "warmingUp": true

@@ -1,0 +1,8 @@
+{
+  "services": [
+    { "id": "hub-api", "name": "hub-api", "team": "T", "dataSource": "github", "dataSourceId": "acme/hub-api", "workflow": "ci.yml" },
+    { "id": "lab-web", "name": "lab-web", "team": "T", "dataSource": "gitlab", "dataSourceId": "acme/platform/web" },
+    { "id": "jen-pay", "name": "jen-pay", "team": "T", "dataSource": "jenkins", "dataSourceId": "team/pay", "dependsOn": ["hub-api"] },
+    { "id": "jen-nightly", "name": "jen-nightly", "team": "T", "dataSource": "jenkins", "dataSourceId": "team/nightly" }
+  ]
+}

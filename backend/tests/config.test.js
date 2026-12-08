@@ -282,3 +282,68 @@ describe('refreshIntervalFor: the default depends on who is being asked', () => 
     assert.equal(interval({}, []), 300_000)
   })
 })
+
+describe('Jenkins settings', () => {
+  const SECRET = 'jenkins-api-token-FAKE_FOR_TESTS'
+  const files = (map) => (file) => {
+    if (!(file in map)) throw Object.assign(new Error('nope'), { code: 'ENOENT' })
+    return map[file]
+  }
+  const base = { JENKINS_URL: 'https://ci.example.com' }
+
+  test('nothing by default: there is no public Jenkins to assume', () => {
+    const c = loadConfig({})
+    assert.equal(c.jenkinsUrl, null)
+    assert.equal(c.jenkinsUser, null)
+    assert.equal(c.jenkinsToken, null)
+    assert.equal(c.jenkinsTokenSource, null)
+  })
+
+  test('JENKINS_URL keeps its path prefix and loses trailing slashes', () => {
+    assert.equal(loadConfig({ JENKINS_URL: 'https://example.com/jenkins//' }).jenkinsUrl, 'https://example.com/jenkins')
+    assert.equal(loadConfig({ JENKINS_URL: 'http://jenkins:8080' }).jenkinsUrl, 'http://jenkins:8080')
+  })
+
+  test('user and token are read, and JENKINS_TOKEN_FILE wins', () => {
+    const c = loadConfig({ ...base, JENKINS_USER: ' ci-reader ', JENKINS_TOKEN: ' t ' })
+    assert.equal(c.jenkinsUser, 'ci-reader')
+    assert.equal(c.jenkinsToken, 't')
+    assert.equal(c.jenkinsTokenSource, 'env')
+    const f = loadConfig(
+      { ...base, JENKINS_USER: 'u', JENKINS_TOKEN: 'from-env', JENKINS_TOKEN_FILE: '/s' },
+      { readFile: files({ '/s': `${SECRET}\n` }) }
+    )
+    assert.equal(f.jenkinsToken, SECRET)
+    assert.equal(f.jenkinsTokenSource, 'file')
+  })
+
+  test('an unusable token file stops the start, naming the setting and never the content', () => {
+    assert.throws(
+      () => loadConfig({ ...base, JENKINS_USER: 'u', JENKINS_TOKEN_FILE: '/s' }, { readFile: files({ '/s': `${SECRET} two` }) }),
+      (err) => /JENKINS_TOKEN_FILE "\/s" must contain just the token/.test(err.message) && !err.message.includes(SECRET)
+    )
+  })
+
+  test('a user without a token, or a token without a user, stops the start (it would silently go anonymous)', () => {
+    assert.throws(() => loadConfig({ ...base, JENKINS_USER: 'u' }), /JENKINS_TOKEN/)
+    assert.throws(
+      () => loadConfig({ ...base, JENKINS_TOKEN: SECRET }),
+      (err) => /JENKINS_USER/.test(err.message) && !err.message.includes(SECRET)
+    )
+  })
+
+  test('refuses a URL that is not http(s), or that carries a user or password, without echoing it', () => {
+    // a password without a user name is still a password
+    for (const url of ['ci.example.com', 'ftp://x', 'https://user:secretpw@ci.example.com', 'https://:secretpw@ci.example.com', 'https://x/?token=abc', 'https://x/#abc']) {
+      assert.throws(
+        () => loadConfig({ JENKINS_URL: url }),
+        (err) => /JENKINS_URL/.test(err.message) && !/secretpw|abc/.test(err.message),
+        url
+      )
+    }
+  })
+
+  test('Jenkins alone refreshes at the normal 30 s', () => {
+    assert.equal(refreshIntervalFor(loadConfig(base), ['jenkins']), 30_000)
+  })
+})

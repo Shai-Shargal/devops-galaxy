@@ -70,7 +70,8 @@ export type Stages = Partial<Record<StageName, PipelineStage>>
  * Latest pipeline run information
  */
 export interface LatestRun {
-  number: number
+  /** null for a Jenkins build still in the queue */
+  number: number | null
   branch: string
   status: StageStatus
   triggeredBy: string

@@ -16,6 +16,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { fileURLToPath } from 'node:url'
 import { makeRun, makeJob } from './helpers.js'
 import { makeGlPipeline, makeGlJob } from './gitlabFixtures.js'
+import { makeJenkinsJob, makeDescribe } from './jenkinsFixtures.js'
 
 const BACKEND = fileURLToPath(new URL('..', import.meta.url))
 const TOKEN = 'ghp_FAKE_TOKEN_FOR_PROCESS_TEST_0123456789'
@@ -490,6 +491,128 @@ describe('GitHub and GitLab in one server', () => {
       assert.deepEqual(Object.keys(health.upstream), ['github'])
       assert.deepEqual(Object.keys(health.adapters), ['github'])
       assert.doesNotMatch(backend.output(), /GitLab/)
+    } finally {
+      await backend.stop()
+    }
+  })
+})
+
+describe('Jenkins in the same server', () => {
+  const USER = 'ci-reader'
+  const JENKINS_TOKEN = 'jenkins-FAKE_TOKEN_FOR_PROCESS_TEST'
+  const BASIC = Buffer.from(`${USER}:${JENKINS_TOKEN}`).toString('base64')
+  let jenkins
+  let both
+  let jenkinsOnly
+
+  before(async () => {
+    jenkins = { seen: [], tokenValid: true }
+    jenkins.server = http.createServer((req, res) => {
+      jenkins.seen.push({ url: req.url, auth: req.headers.authorization ?? null })
+      const send = (status, body) => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(body))
+      }
+      if (!jenkins.tokenValid) return send(401, 'no')
+      send(200, req.url.endsWith('/wfapi/describe') ? makeDescribe() : makeJenkinsJob())
+    })
+    await new Promise((resolve) => jenkins.server.listen(0, '127.0.0.1', resolve))
+    jenkins.url = `http://127.0.0.1:${jenkins.server.address().port}`
+
+    const jenkinsService = { id: 'batch', name: 'Batch', team: 'T', dataSource: 'jenkins', dataSourceId: 'team/batch' }
+    both = path.join(tmp, 'with-jenkins.json')
+    writeFileSync(both, JSON.stringify({
+      services: [{ id: 'api', name: 'API', team: 'T', dataSource: 'github', dataSourceId: 'acme/api', workflow: 'ci.yml' }, jenkinsService]
+    }))
+    jenkinsOnly = path.join(tmp, 'jenkins-only.json')
+    writeFileSync(jenkinsOnly, JSON.stringify({ services: [jenkinsService] }))
+  })
+
+  after(async () => {
+    jenkins.server.closeAllConnections()
+    await new Promise((resolve) => jenkins.server.close(resolve))
+  })
+
+  const list = async (backend) => (await fetch(`http://127.0.0.1:${backend.port}/api/services`)).json()
+  const allGreen = (backend, count) => () =>
+    list(backend).then((body) => body.services.filter((s) => s.status === 'green').length === count && body)
+  const credentials = { JENKINS_USER: USER, JENKINS_TOKEN }
+
+  test('is served next to GitHub; credentials go only to Jenkins and are never printed', async () => {
+    jenkins.seen = []
+    fake.lastAuth = null
+    const backend = await startBackend({ SERVICES_FILE: both, JENKINS_URL: jenkins.url, ...credentials })
+    try {
+      await until(allGreen(backend, 2), 'both services green')
+      assert.ok(jenkins.seen.length > 0)
+      assert.ok(jenkins.seen.every((r) => r.auth === `Basic ${BASIC}`), 'Jenkins gets the Jenkins credentials')
+      assert.equal(fake.lastAuth, `Bearer ${TOKEN}`, 'GitHub gets the GitHub token')
+      assert.match(backend.output(), /Jenkins credentials loaded from JENKINS_TOKEN/)
+      assert.ok(!backend.output().includes(JENKINS_TOKEN) && !backend.output().includes(BASIC), 'never printed, plain or encoded')
+      const health = await backend.health()
+      assert.deepEqual(Object.keys(health.adapters).sort(), ['github', 'jenkins'])
+      assert.deepEqual(Object.keys(health.upstream).sort(), ['github', 'jenkins'])
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('rejected credentials leave GitHub live: degraded, naming Jenkins and its settings', async () => {
+    jenkins.tokenValid = false
+    const backend = await startBackend({ SERVICES_FILE: both, JENKINS_URL: jenkins.url, ...credentials })
+    try {
+      const health = await until(async () => {
+        const h = await backend.health()
+        return h.status !== 'starting' && h
+      }, 'the first refresh')
+      assert.equal(health.status, 'degraded')
+      assert.equal(health.auth.adapter, 'jenkins')
+      assert.match(health.reasons.join(' '), /Jenkins rejected the credentials.*JENKINS_TOKEN/)
+      const body = await list(backend)
+      assert.equal(body.services.find((s) => s.id === 'api').status, 'green')
+      assert.equal(body.services.find((s) => s.id === 'batch').status, 'unknown')
+    } finally {
+      jenkins.tokenValid = true
+      await backend.stop()
+    }
+  })
+
+  test('Jenkins only, no credentials: refreshes every 30 s and says it is reading anonymously', async () => {
+    jenkins.seen = []
+    const backend = await startBackend({
+      SERVICES_FILE: jenkinsOnly,
+      JENKINS_URL: jenkins.url,
+      GITHUB_TOKEN: undefined,
+      REFRESH_INTERVAL: undefined
+    })
+    try {
+      await until(allGreen(backend, 1), 'the Jenkins service green')
+      assert.match(backend.output(), /refresh every 30s/)
+      assert.doesNotMatch(backend.output(), /No GitHub token/)
+      assert.match(backend.output(), /No Jenkins credentials.*anonymous/)
+      assert.ok(jenkins.seen.every((r) => r.auth === null))
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('a Jenkins service without JENKINS_URL refuses to start, saying what to set', async () => {
+    const { code, output } = await startExpectingFailure({ SERVICES_FILE: jenkinsOnly })
+    assert.notEqual(code, 0)
+    assert.match(output, /service "batch".*JENKINS_URL/)
+  })
+
+  test('with no Jenkins services, Jenkins does not appear at all, even when it is configured', async () => {
+    jenkins.seen = []
+    const backend = await startBackend({ JENKINS_URL: jenkins.url, ...credentials })
+    try {
+      const health = await until(async () => {
+        const h = await backend.health()
+        return h.status === 'ok' && h
+      }, 'ok')
+      assert.deepEqual(Object.keys(health.adapters), ['github'])
+      assert.doesNotMatch(backend.output(), /Jenkins/)
+      assert.equal(jenkins.seen.length, 0)
     } finally {
       await backend.stop()
     }

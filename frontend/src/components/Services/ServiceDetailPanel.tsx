@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState, FC, Dispatch, KeyboardEvent, SetStateAction } from 'react'
 import { getUserMessage } from '../../errors'
 import { sourceLabel } from '../../utils/sourceLabel'
+import { stageNote, isBlankForJenkins, showsCommit } from '../../utils/detailRows'
 import type { PlanetState } from '../../utils/planetState'
 import type {
   Service,
@@ -269,10 +270,20 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
         </section>
 
         {/* Pipeline Section */}
-        {latestRun && <PipelineSection isEditMode={isEditMode} editData={editData} setEditData={setEditData} latestRun={latestRun} />}
+        {latestRun && (
+          <PipelineSection
+            isEditMode={isEditMode}
+            editData={editData}
+            setEditData={setEditData}
+            latestRun={latestRun}
+            source={service.dataSource}
+          />
+        )}
 
         {/* Commit Section */}
-        {lastCommit && !isEditMode && <CommitSection lastCommit={lastCommit} source={service.dataSource} />}
+        {lastCommit && !isEditMode && showsCommit(service.dataSource, lastCommit) && (
+          <CommitSection lastCommit={lastCommit} source={service.dataSource} />
+        )}
 
         {/* Commit Edit Section */}
         {isEditMode && editData && (
@@ -355,9 +366,12 @@ interface PipelineSectionProps {
   editData: EditData | null
   setEditData: EditDataSetter
   latestRun: LatestRun
+  source: string
 }
 
-function PipelineSection({ isEditMode, editData, setEditData, latestRun }: PipelineSectionProps) {
+function PipelineSection({ isEditMode, editData, setEditData, latestRun, source }: PipelineSectionProps) {
+  const note = stageNote(source, Object.keys(latestRun.stages).length, latestRun.runState)
+
   const updateStage = (name: keyof Stages, patch: Partial<PipelineStage>): void => {
     setEditData((prev) =>
       prev
@@ -424,14 +438,18 @@ function PipelineSection({ isEditMode, editData, setEditData, latestRun }: Pipel
         </div>
       ) : (
         <>
-          <div className="detail-row">
-            <span className="label">Run:</span>
-            <span className="value">#{latestRun.number}</span>
-          </div>
-          <div className="detail-row">
-            <span className="label">Branch:</span>
-            <span className="value">{latestRun.branch}</span>
-          </div>
+          {!isBlankForJenkins(source, latestRun.number) && (
+            <div className="detail-row">
+              <span className="label">Run:</span>
+              <span className="value">#{latestRun.number}</span>
+            </div>
+          )}
+          {!isBlankForJenkins(source, latestRun.branch) && (
+            <div className="detail-row">
+              <span className="label">Branch:</span>
+              <span className="value">{latestRun.branch}</span>
+            </div>
+          )}
           <div className="detail-row">
             <span className="label">Status:</span>
             <span className="value">{latestRun.status.charAt(0).toUpperCase() + latestRun.status.slice(1)}</span>
@@ -439,6 +457,7 @@ function PipelineSection({ isEditMode, editData, setEditData, latestRun }: Pipel
 
           <div className="stages">
             <h4>Stages:</h4>
+            {note && <p className="stages-note">{note}</p>}
             {Object.entries(latestRun.stages).map(([stageName, stageData]) => (
               <div key={stageName} className="stage">
                 <span className="stage-name">{stageName.charAt(0).toUpperCase() + stageName.slice(1)}</span>
@@ -465,18 +484,24 @@ function CommitSection({ lastCommit, source }: { lastCommit: LastCommit; source:
   return (
     <section className="detail-section">
       <h3>Last Commit</h3>
-      <div className="detail-row">
-        <span className="label">Hash:</span>
-        <span className="value monospace">{lastCommit.hash.substring(0, 8)}</span>
-      </div>
-      <div className="detail-row">
-        <span className="label">Message:</span>
-        <span className="value">{lastCommit.message}</span>
-      </div>
-      <div className="detail-row">
-        <span className="label">Author:</span>
-        <span className="value">{lastCommit.author}</span>
-      </div>
+      {!isBlankForJenkins(source, lastCommit.hash) && (
+        <div className="detail-row">
+          <span className="label">Hash:</span>
+          <span className="value monospace">{lastCommit.hash.substring(0, 8)}</span>
+        </div>
+      )}
+      {!isBlankForJenkins(source, lastCommit.message) && (
+        <div className="detail-row">
+          <span className="label">Message:</span>
+          <span className="value">{lastCommit.message}</span>
+        </div>
+      )}
+      {!isBlankForJenkins(source, lastCommit.author) && (
+        <div className="detail-row">
+          <span className="label">Author:</span>
+          <span className="value">{lastCommit.author}</span>
+        </div>
+      )}
       {lastCommit.url && (
         <div className="detail-row">
           <a href={lastCommit.url} target="_blank" rel="noopener noreferrer">

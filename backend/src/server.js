@@ -10,19 +10,25 @@ import { createScheduler } from './services/dataRefresh.js'
 import { createAdapterRegistry } from './adapters/adapterRegistry.js'
 import { createGithubAdapter } from './adapters/githubAdapter.js'
 import { createGitlabAdapter } from './adapters/gitlabAdapter.js'
+import { createJenkinsAdapter } from './adapters/jenkinsAdapter.js'
 
 const config = loadConfig()
 
 const registry = loadServiceRegistry(config.servicesFiles, {
-  supportedSources: ['github', 'gitlab'],
-  webUrls: { gitlab: config.gitlabWebUrl }
+  supportedSources: ['github', 'gitlab', 'jenkins'],
+  webUrls: { gitlab: config.gitlabWebUrl, jenkins: config.jenkinsUrl }
 })
 const sources = [...new Set(registry.all().map((service) => service.dataSource))]
 // GitLab is only set up when something asks for it, so a GitHub-only install looks exactly as before
 const usesGitlab = sources.includes('gitlab') || Boolean(config.gitlabToken)
+// There is no public Jenkins, so only services say it is wanted
+const usesJenkins = sources.includes('jenkins')
 const adapters = createAdapterRegistry([
   createGithubAdapter({ token: config.githubToken, apiUrl: config.githubApiUrl }),
-  ...(usesGitlab ? [createGitlabAdapter({ token: config.gitlabToken, apiUrl: config.gitlabApiUrl })] : [])
+  ...(usesGitlab ? [createGitlabAdapter({ token: config.gitlabToken, apiUrl: config.gitlabApiUrl })] : []),
+  ...(usesJenkins
+    ? [createJenkinsAdapter({ url: config.jenkinsUrl, user: config.jenkinsUser, token: config.jenkinsToken })]
+    : [])
 ])
 config.refreshIntervalMs = refreshIntervalFor(config, sources)
 
@@ -39,6 +45,11 @@ if (config.gitlabToken) {
   console.log(`[server] GitLab token loaded from ${setting('GITLAB_TOKEN', config.gitlabTokenSource)}`)
 } else if (sources.includes('gitlab')) {
   console.warn('[server] No GitLab token (GITLAB_TOKEN or GITLAB_TOKEN_FILE): only public projects can be read.')
+}
+if (usesJenkins && config.jenkinsToken) {
+  console.log(`[server] Jenkins credentials loaded from ${setting('JENKINS_TOKEN', config.jenkinsTokenSource)}`)
+} else if (usesJenkins) {
+  console.warn('[server] No Jenkins credentials (JENKINS_USER and JENKINS_TOKEN): reading anonymously, which many Jenkins servers refuse.')
 }
 if (config.githubToken) {
   console.log(`[server] GitHub token loaded from ${setting('GITHUB_TOKEN', config.tokenSource)}`)

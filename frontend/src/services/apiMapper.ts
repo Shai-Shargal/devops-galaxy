@@ -46,7 +46,7 @@ export interface ApiPipeline {
   status: HealthStatus
   stages: Partial<Record<StageName, ApiStage>>
   lastCommit: ApiCommit
-  runNumber: number
+  runNumber: number | null
   branch: string | null
   triggeredBy: string | null
   triggeredAt: string | null

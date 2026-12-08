@@ -96,12 +96,12 @@ function loadSecret(env, readFile, name) {
 const DEFAULT_GITLAB_API_URL = 'https://gitlab.com/api/v4'
 
 /**
- * GITLAB_API_URL (a self-hosted GitLab). Its host also ends up in repository links served to every
- * browser, so credentials or a query string in it are refused. The value is never echoed.
+ * The address of a CI server, or null when unset. It ends up in links served to every browser, so
+ * credentials or a query string in it are refused. The value is never echoed.
  */
-function parseGitlabApiUrl(raw) {
+function parseServerUrl(name, raw, example) {
   const text = (raw ?? '').trim()
-  if (text === '') return DEFAULT_GITLAB_API_URL
+  if (text === '') return null
   let url = null
   try {
     url = new URL(text)
@@ -109,9 +109,22 @@ function parseGitlabApiUrl(raw) {
     // reported below
   }
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new Error('GITLAB_API_URL must be an http(s) URL like "https://git.example.com/api/v4", without user, password or query')
+    throw new Error(`${name} must be an http(s) URL like "${example}", without user, password or query`)
   }
   return text.replace(/\/+$/, '')
+}
+
+/** Jenkins uses a user and that user's API token together; one without the other is a mistake. */
+function loadJenkinsCredentials(env, readFile) {
+  const { token, source } = loadSecret(env, readFile, 'JENKINS_TOKEN')
+  const user = env.JENKINS_USER?.trim() || null
+  if (user && !token) {
+    throw new Error('JENKINS_USER is set without JENKINS_TOKEN (or JENKINS_TOKEN_FILE): set both, or neither to read anonymously')
+  }
+  if (token && !user) {
+    throw new Error('A Jenkins token is set without JENKINS_USER: a Jenkins API token belongs to a user, set both')
+  }
+  return { jenkinsUser: user, jenkinsToken: token, jenkinsTokenSource: source }
 }
 
 /**
@@ -127,7 +140,11 @@ export function refreshIntervalFor(config, sources) {
 export function loadConfig(env = process.env, { readFile = (file) => readFileSync(file, 'utf8') } = {}) {
   const { token: githubToken, source: tokenSource } = loadSecret(env, readFile, 'GITHUB_TOKEN')
   const { token: gitlabToken, source: gitlabTokenSource } = loadSecret(env, readFile, 'GITLAB_TOKEN')
-  const gitlabApiUrl = parseGitlabApiUrl(env.GITLAB_API_URL)
+  const gitlabApiUrl =
+    parseServerUrl('GITLAB_API_URL', env.GITLAB_API_URL, 'https://git.example.com/api/v4') ?? DEFAULT_GITLAB_API_URL
+  // No default: there is no public Jenkins to assume
+  const jenkinsUrl = parseServerUrl('JENKINS_URL', env.JENKINS_URL, 'https://jenkins.example.com')
+  const jenkinsCredentials = loadJenkinsCredentials(env, readFile)
 
   const refreshIntervalIsDefault = env.REFRESH_INTERVAL === undefined || env.REFRESH_INTERVAL === ''
   const refreshIntervalMs =
@@ -159,6 +176,8 @@ export function loadConfig(env = process.env, { readFile = (file) => readFileSyn
     gitlabApiUrl,
     // Where a person looks at a project: the API URL without its "/api/v4"
     gitlabWebUrl: gitlabApiUrl.replace(/\/api\/v4$/, ''),
+    jenkinsUrl,
+    ...jenkinsCredentials,
     refreshIntervalMs,
     refreshIntervalIsDefault,
     // An unfinished run older than this is flagged "stuck" (settings are in minutes, held in ms)
