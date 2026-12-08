@@ -12,31 +12,7 @@
  * Users can edit mock pipeline data to experiment with different scenarios.
  */
 
-import type { Service, Stages, ServiceStatus as StageStatusType } from '../types'
-
-/**
- * Generate deterministic random number based on a string
- * Same input always produces same output (for consistent jitter across renders)
- */
-function seededRandom(str: string): number {
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i)
-    hash = ((hash << 5) - hash) + char
-    hash = hash & hash // Convert to 32bit integer
-  }
-  return Math.abs(hash % 1000) / 1000 // Returns 0-1
-}
-
-/**
- * Generate theta jitter for natural, random service placement
- * Range: ±0.15 radians = ±8.6 degrees (subtle, not shaky)
- * Deterministic: same service ID always produces same jitter
- */
-export function getThetaJitter(serviceId: string): number {
-  const randomValue = seededRandom(serviceId)
-  return (randomValue - 0.5) * 0.3 // ±0.15 radians (subtle jitter)
-}
+import type { Service } from '../types'
 
 export const MOCK_SERVICES: Service[] = [
   {
@@ -364,60 +340,3 @@ export const MOCK_SERVICES: Service[] = [
     pipeline: null
   }
 ]
-
-/**
- * Service model constants
- */
-export const SERVICE_STATUS = {
-  GREEN: 'green',   // All stages passed
-  ORANGE: 'orange', // Pipeline running
-  RED: 'red'        // Pipeline failed
-}
-
-export const STAGE_STATUS = {
-  PASSED: 'passed',
-  FAILED: 'failed',
-  RUNNING: 'running',
-  SKIPPED: 'skipped'
-}
-
-/**
- * Helper: Get service by ID
- */
-export function getServiceById(id: string): Service | undefined {
-  return MOCK_SERVICES.find(s => s.id === id)
-}
-
-/**
- * Helper: Get all dependencies for a service
- */
-export function getServiceDependencies(serviceId: string): string[] {
-  const service = getServiceById(serviceId)
-  return service ? service.dependencies : []
-}
-
-/**
- * Helper: Get all services that depend on a given service
- */
-export function getDependentsOf(serviceId: string): Service[] {
-  return MOCK_SERVICES.filter(s => s.dependencies.includes(serviceId))
-}
-
-/**
- * Helper: Calculate overall status based on pipeline stages
- */
-export function calculateStatus(stages: Stages | undefined): StageStatusType {
-  if (!stages) return SERVICE_STATUS.RED as StageStatusType
-
-  const stageValues = Object.values(stages)
-
-  if (stageValues.some((s: any) => s.status === STAGE_STATUS.FAILED)) {
-    return SERVICE_STATUS.RED as StageStatusType
-  }
-
-  if (stageValues.some((s: any) => s.status === STAGE_STATUS.RUNNING)) {
-    return SERVICE_STATUS.ORANGE as StageStatusType
-  }
-
-  return SERVICE_STATUS.GREEN as StageStatusType
-}

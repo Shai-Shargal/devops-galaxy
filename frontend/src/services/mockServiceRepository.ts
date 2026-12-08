@@ -37,18 +37,6 @@ export class MockServiceRepository extends ServiceRepository {
   }
 
   /**
-   * Get a single service by ID
-   */
-  async getServiceById(id: string): Promise<Service> {
-    await this.delay(50)
-    const service = this.services.find((s) => s.id === id)
-    if (!service) {
-      throw new NotFoundError('Service', id)
-    }
-    return JSON.parse(JSON.stringify(service)) as Service
-  }
-
-  /**
    * Add a new service
    */
   async addService(serviceData: Omit<Service, 'id' | 'position' | 'lastUpdate'>): Promise<Service> {
@@ -120,60 +108,6 @@ export class MockServiceRepository extends ServiceRepository {
     }
 
     this.services.splice(index, 1)
-  }
-
-  /**
-   * Search services by name or team
-   */
-  async searchServices(query: string): Promise<Service[]> {
-    await this.delay(100)
-
-    const lowerQuery = query.toLowerCase()
-    return this.services.filter(
-      (s) =>
-        s.name.toLowerCase().includes(lowerQuery) ||
-        s.team.toLowerCase().includes(lowerQuery)
-    )
-  }
-
-  /**
-   * Get service dependencies
-   */
-  async getServiceDependencies(serviceId: string): Promise<Service[]> {
-    await this.delay(50)
-
-    const service = this.services.find((s) => s.id === serviceId)
-    if (!service) {
-      throw new NotFoundError('Service', serviceId)
-    }
-
-    if (!service.dependencies || service.dependencies.length === 0) {
-      return []
-    }
-
-    return this.services.filter((s) => service.dependencies?.includes(s.id))
-  }
-
-  /**
-   * Get services that depend on this service
-   */
-  async getServiceDependents(serviceId: string): Promise<Service[]> {
-    await this.delay(50)
-
-    const service = this.services.find((s) => s.id === serviceId)
-    if (!service) {
-      throw new NotFoundError('Service', serviceId)
-    }
-
-    return this.services.filter((s) => s.dependencies?.includes(serviceId) || false)
-  }
-
-  /**
-   * Health check
-   */
-  async healthCheck(): Promise<boolean> {
-    await this.delay(50)
-    return true
   }
 
   /**

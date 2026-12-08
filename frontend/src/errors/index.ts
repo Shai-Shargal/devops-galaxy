@@ -7,9 +7,7 @@
 export {
   AppError,
   NotFoundError,
-  ValidationError,
   NetworkError,
-  AuthError,
   ConflictError,
   TimeoutError,
   ReadOnlyError,
@@ -17,19 +15,6 @@ export {
   ApiResponseError
 } from './types'
 
-export {
-  getUserMessage,
-  getErrorDetails,
-  formatErrorForLog
-} from './messages'
+export { getUserMessage } from './messages'
 
-export {
-  handleError,
-  handleErrorWithMessage,
-  withErrorHandling,
-  safeAsync,
-  configureErrorHandler,
-  type ErrorHandlerConfig
-} from './handler'
-
-export { logger } from './logger'
+export { handleErrorWithMessage } from './handler'

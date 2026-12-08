@@ -167,8 +167,7 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
   rule as `frontend/src/utils/freshness.ts`; change one, change the other. `server.js` must pass `refreshIntervalMs` to
   the aggregator (a test reads the source: no running process can show it).
 - **`/api/health` is 200 even when `down`**; `/live` is the restart check and touches nothing else (an outage at GitHub
-  must never get a healthy process restarted); `/ready` is 503 while `starting` or `down`. The frontend's
-  `healthCheck()` is unused today and would read anything but `ok` as unreachable: fix that before using it.
+  must never get a healthy process restarted); `/ready` is 503 while `starting` or `down`.
 - **The container** (`Dockerfile`, `docker-compose.yml`): non-root `node`, read-only fs + `/tmp` tmpfs, `cap_drop: ALL`,
   `no-new-privileges`, `init: true`, exec-form `CMD` (so `SIGTERM` reaches Node), port published on `127.0.0.1` only.
   `HOST=0.0.0.0` is required inside a container and the warning is expected; keep it. The HEALTHCHECK hits

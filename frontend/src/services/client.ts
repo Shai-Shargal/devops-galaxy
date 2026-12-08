@@ -1,28 +1,15 @@
 /**
  * HTTP Client
  *
- * Centralized HTTP client with interceptors for:
- * - Error handling
- * - Request/response transformation
- * - Authentication (when needed)
- * - Logging
+ * GET with a timeout and retries. The API is read-only, so nothing else is sent.
  */
 
 import { NetworkError, TimeoutError } from '../errors'
 
-export interface RequestConfig {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
+interface RequestConfig {
   headers?: Record<string, string>
-  body?: unknown
   timeout?: number
   retries?: number
-}
-
-export interface ResponseData<T = unknown> {
-  success: boolean
-  data?: T
-  error?: string
-  code?: string
 }
 
 /**
@@ -31,7 +18,7 @@ export interface ResponseData<T = unknown> {
 class HttpClient {
   private baseUrl: string = ''
   private defaultTimeout: number = 30000 // 30 seconds
-  private defaultHeaders: Record<string, string> = {
+  private readonly defaultHeaders: Record<string, string> = {
     'Content-Type': 'application/json'
   }
 
@@ -43,51 +30,14 @@ class HttpClient {
   }
 
   /**
-   * Set default header
-   */
-  setDefaultHeader(key: string, value: string): void {
-    this.defaultHeaders[key] = value
-  }
-
-  /**
    * Make GET request
    */
-  async get<T>(endpoint: string, config?: RequestConfig): Promise<T> {
-    return this.request<T>(endpoint, { ...config, method: 'GET' })
-  }
-
-  /**
-   * Make POST request
-   */
-  async post<T>(endpoint: string, body: unknown, config?: RequestConfig): Promise<T> {
-    return this.request<T>(endpoint, { ...config, method: 'POST', body })
-  }
-
-  /**
-   * Make PUT request
-   */
-  async put<T>(endpoint: string, body: unknown, config?: RequestConfig): Promise<T> {
-    return this.request<T>(endpoint, { ...config, method: 'PUT', body })
-  }
-
-  /**
-   * Make DELETE request
-   */
-  async delete<T>(endpoint: string, config?: RequestConfig): Promise<T> {
-    return this.request<T>(endpoint, { ...config, method: 'DELETE' })
-  }
-
-  /**
-   * Generic request method
-   */
-  private async request<T>(
+  async get<T>(
     endpoint: string,
     config: RequestConfig = {}
   ): Promise<T> {
     const {
-      method = 'GET',
       headers = {},
-      body = undefined,
       timeout = this.defaultTimeout,
       retries = 3
     } = config
@@ -101,9 +51,8 @@ class HttpClient {
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const response = await this.fetchWithTimeout(url, {
-          method,
+          method: 'GET',
           headers: allHeaders,
-          body: body ? JSON.stringify(body) : undefined,
           timeout
         })
 

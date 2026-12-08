@@ -83,7 +83,7 @@ export class ApiContractError extends Error {
   }
 }
 
-const DATA_SOURCES = ['github', 'gitlab', 'bitbucket', 'jenkins'] as const
+const DATA_SOURCES = ['github', 'gitlab', 'jenkins'] as const
 const HEALTH_STATUSES: readonly string[] = ['green', 'orange', 'red']
 
 function isRecord(value: unknown): value is Record<string, unknown> {

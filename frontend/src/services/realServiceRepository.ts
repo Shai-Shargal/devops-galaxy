@@ -10,7 +10,7 @@
 import { ServiceRepository, type RepositoryCapabilities } from './serviceRepository'
 import { mapApiServices, computeFreshness, ApiContractError } from './apiMapper'
 import type { Freshness } from '../utils/freshness'
-import { AppError, ApiResponseError, NetworkError, NotFoundError, ReadOnlyError } from '../errors'
+import { AppError, ApiResponseError, NetworkError, ReadOnlyError } from '../errors'
 import { API_CONFIG, SPIRAL_CONFIG } from '../config'
 import type { Service } from '../types'
 
@@ -71,12 +71,6 @@ export class RealServiceRepository extends ServiceRepository {
     }
   }
 
-  async getServiceById(id: string): Promise<Service> {
-    const service = (await this.getServices()).find((s) => s.id === id)
-    if (!service) throw new NotFoundError('Service', id)
-    return service
-  }
-
   async addService(): Promise<Service> {
     throw new ReadOnlyError('add a service')
   }
@@ -87,34 +81,5 @@ export class RealServiceRepository extends ServiceRepository {
 
   async deleteService(): Promise<void> {
     throw new ReadOnlyError('delete a service')
-  }
-
-  async searchServices(query: string): Promise<Service[]> {
-    const needle = query.toLowerCase()
-    return (await this.getServices()).filter(
-      (s) => s.name.toLowerCase().includes(needle) || s.team.toLowerCase().includes(needle)
-    )
-  }
-
-  async getServiceDependencies(serviceId: string): Promise<Service[]> {
-    const services = await this.getServices()
-    const service = services.find((s) => s.id === serviceId)
-    if (!service) throw new NotFoundError('Service', serviceId)
-    return services.filter((s) => service.dependencies.includes(s.id))
-  }
-
-  async getServiceDependents(serviceId: string): Promise<Service[]> {
-    const services = await this.getServices()
-    if (!services.some((s) => s.id === serviceId)) throw new NotFoundError('Service', serviceId)
-    return services.filter((s) => s.dependencies.includes(serviceId))
-  }
-
-  async healthCheck(): Promise<boolean> {
-    try {
-      const body = await this.http.get<{ status?: string }>('/api/health')
-      return body?.status === 'ok'
-    } catch {
-      return false
-    }
   }
 }

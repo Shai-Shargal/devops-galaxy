@@ -2,8 +2,7 @@
 const LABELS = new Map<string, string>([
   ['github', 'GitHub'],
   ['gitlab', 'GitLab'],
-  ['jenkins', 'Jenkins'],
-  ['bitbucket', 'Bitbucket']
+  ['jenkins', 'Jenkins']
 ])
 
 export function sourceLabel(dataSource: string): string {

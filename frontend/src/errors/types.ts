@@ -36,20 +36,6 @@ export class NotFoundError extends AppError {
 }
 
 /**
- * Invalid input validation error
- */
-export class ValidationError extends AppError {
-  constructor(
-    message: string,
-    public fields?: Record<string, string[]>
-  ) {
-    super('VALIDATION_ERROR', message, { fields })
-    this.name = 'ValidationError'
-    Object.setPrototypeOf(this, ValidationError.prototype)
-  }
-}
-
-/**
  * Network/API error
  */
 export class NetworkError extends AppError {
@@ -61,17 +47,6 @@ export class NetworkError extends AppError {
     super('NETWORK_ERROR', message, { statusCode })
     this.name = 'NetworkError'
     Object.setPrototypeOf(this, NetworkError.prototype)
-  }
-}
-
-/**
- * Authentication/Authorization error
- */
-export class AuthError extends AppError {
-  constructor(message: string = 'Authentication failed') {
-    super('AUTH_ERROR', message)
-    this.name = 'AuthError'
-    Object.setPrototypeOf(this, AuthError.prototype)
   }
 }
 

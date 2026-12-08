@@ -9,9 +9,7 @@ import type { AppError } from './types'
 
 const ERROR_MESSAGES: Record<string, string> = {
   NOT_FOUND: 'Resource not found. Please check if it still exists.',
-  VALIDATION_ERROR: 'The information you provided is invalid. Please check and try again.',
   NETWORK_ERROR: 'Network error. Please check your connection and try again.',
-  AUTH_ERROR: 'Authentication failed. Please log in again.',
   CONFLICT: 'This resource already exists. Please use a different name or ID.',
   LIMIT_REACHED: 'The maximum number of services has been reached. Remove one before adding another.',
   READ_ONLY: 'This data source is read-only, so services cannot be changed here.',
@@ -28,17 +26,6 @@ export function getUserMessage(error: AppError | Error): string {
     return ERROR_MESSAGES[error.code as string] || ERROR_MESSAGES.UNKNOWN
   }
   return ERROR_MESSAGES.UNKNOWN
-}
-
-/**
- * Get full error details (for debugging)
- */
-export function getErrorDetails(error: AppError | Error): string {
-  if (error instanceof Error && 'code' in error && 'message' in error) {
-    const appError = error as AppError
-    return `[${appError.code}] ${appError.message}`
-  }
-  return error.message || 'Unknown error'
 }
 
 /**

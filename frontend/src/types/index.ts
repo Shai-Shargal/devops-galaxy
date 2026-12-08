@@ -115,7 +115,7 @@ export interface Service {
   description: string
   team: string
   repository: string
-  dataSource: 'github' | 'gitlab' | 'bitbucket' | 'jenkins'
+  dataSource: 'github' | 'gitlab' | 'jenkins'
   position: Position
   dependencies: string[]  // IDs of services this depends on
   status: ServiceStatus
@@ -184,22 +184,6 @@ export interface UseServicesReturn {
   getServiceById: (serviceId: string) => Service | undefined
   getDependencies: (serviceId: string) => Service[]
   getDependents: (serviceId: string) => Service[]
-}
-
-/**
- * Animation configuration
- */
-export interface AnimationConfig {
-  rotationSpeed: number  // Radians per frame
-}
-
-/**
- * Spiral configuration
- */
-export interface SpiralConfig {
-  baseRadius: number          // Starting distance from center
-  maxRadialDistance: number   // Total radial growth
-  maxTheta: number           // Maximum angle extent
 }
 
 /**
