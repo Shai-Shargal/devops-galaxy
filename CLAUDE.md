@@ -307,5 +307,8 @@ stages by those words.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
 - The Docker CI job (`Test Docker image`) runs on GitHub (Linux) and passes; what is still unverified on Linux is the Docker-secrets token file being readable by uid 1000.
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
+- An answer with neither `Content-Length` nor chunked encoding that is cut off early cannot be told from invalid JSON
+  (a `SyntaxError`, measured on Node 22, 24, 25): logged as a bug for GitHub and GitLab, "not JSON" for Jenkins. Other
+  breaks while a body arrives (stall, drop, reset) are ordinary upstream failures (`conditionalGet.js`).
 - `/api/dependencies` and `/api/refresh` from the design docs are not built.
 - The 3MB `Trace-*.json.gz` is still in git history (untracked and ignored now).

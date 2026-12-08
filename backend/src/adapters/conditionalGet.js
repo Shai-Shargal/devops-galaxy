@@ -75,6 +75,11 @@ export function createConditionalGet({ system, apiUrl, headers, rateHeaderPrefix
         body = await response.json()
       } catch (err) {
         if (err.name === 'TimeoutError') throw timedOut(err)
+        // fetch says "TypeError: terminated", with the network's own error as the cause, when a body breaks off.
+        // The message leaves the cause's code out: it varies, and the log repeats only a changed message
+        if (err instanceof TypeError && err.cause) {
+          throw new AdapterError(`${system} request failed: the answer could not be read to the end (connection dropped?)`, { cause: err })
+        }
         // A body that is not JSON is deliberately not an AdapterError: the aggregator logs it with a stack
         throw err
       }
