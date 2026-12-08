@@ -199,9 +199,11 @@ job is still listed under `jobs` so nothing is hidden.
 - **A pause and a rejected token belong to one CI system.** Each adapter has its own, so one system being limited
   or rejecting its token never stops, or is blamed on, another. The examples below are GitHub's; GitLab behaves the
   same, with its own `Retry-After` / `RateLimit-Reset` headers and `GITLAB_TOKEN`, and Jenkins with its credentials.
-- **A system that hangs can still slow the others.** All services share one pool of 5 requests at a time, and a
-  request is given up after 10 s. Services of a hung system that are listed first delay the rest by 10 s for every 5 of
-  them, and the next cycle waits until this one is done.
+- **A system that hangs delays only itself.** Each CI system has its own pool of 5 requests at a time and its own
+  refresh, so with GitHub, GitLab and Jenkins up to 15 requests can be out at once (at most 5 to each). While one
+  system's refresh is still running (a request is given up after 10 s), the others keep being refreshed on
+  schedule, and that system is not asked again until it is done. Services of the same system still queue behind
+  each other.
 - **Rate limit:** that system's refreshing pauses until GitHub's reset time (`Retry-After`, given as seconds or as
   an HTTP date, or `x-ratelimit-reset`; an unusable value means 60 s, and nothing is believed beyond
   2 hours). Every service the pause holds back says so in its `error`
@@ -217,8 +219,9 @@ job is still listed under `jobs` so nothing is hidden.
 - Grey is not one thing, so an `unknown` service says why in `unknownReason`: `not_fetched` (nobody has asked
   yet), `no_runs` (the repository has no usable runs) or `error` (the upstream call failed; see `error`). A
   service with a status, even a stale one, has none.
-- `warmingUp: true` on the list means the first refresh has not finished (the same moment `/api/health` stops
-  saying `starting`). Every planet is then grey for lack of an answer, not because of one.
+- `warmingUp: true` on the list means the first refresh has not finished: some CI system has not been through all
+  its services once (the same moment `/api/health` stops saying `starting`). A planet that is grey then is grey for
+  lack of an answer, not because of one; systems that answer faster already show their status.
 - Commit author **email addresses are not served**: the API is unauthenticated, so anything in a response
   is public. The author's name is.
 
@@ -236,7 +239,7 @@ A healthy system, a failing one and one serving old data must look different. Th
 
 | Status | Meaning |
 |---|---|
-| `starting` | The first refresh has not finished. |
+| `starting` | The first refresh has not finished (in every CI system). |
 | `ok` | Every service has current data and nothing is paused. |
 | `degraded` | Something is wrong (a service failing or showing old data, a rate-limit pause, one system's token rejected) but some data is current. |
 | `down` | It cannot produce current data: no service has current data, or every CI system in use has its token rejected. |
@@ -263,6 +266,9 @@ all, so a stopped refresh loop is noticed by its silence.
 `githubAuthenticated` only says that a token is *configured*; `auth.rejected` says whether GitHub *accepts* it
 (`auth` also carries `since`, `retryAt` and `message` when it is rejected). `failing` is a service with no data
 at all; `stale` has data, but old.
+
+`lastRefreshAt` moves when every CI system has finished a refresh since it last moved, so a slow system holds it
+back even though the others are being refreshed; `lastSuccessAt` is the latest successful request to any of them.
 
 `adapters` has the pause and token state of each CI system that has services. The top-level `rateLimitedUntil`
 and `auth` sum them up: the latest time any pause ends, and the first rejected token (`auth.adapter` says whose).

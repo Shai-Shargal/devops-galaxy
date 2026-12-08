@@ -768,6 +768,14 @@ describe('why a service is unknown (unknownReason)', () => {
 })
 
 describe('warmingUp', () => {
+  test('with no services at all there is nothing to wait for after the first refresh', async () => {
+    const { aggregator } = setup({ services: [], fetchPipeline: async () => null })
+    assert.equal(aggregator.warmingUp(), true)
+    await aggregator.refreshAll()
+    assert.equal(aggregator.warmingUp(), false)
+    assert.equal(aggregator.health().status, 'ok')
+  })
+
   test('is true until the first refresh has finished, then false', async () => {
     const { aggregator } = setup({ fetchPipeline: async (service) => pipelineFor(service) })
     assert.equal(aggregator.warmingUp(), true)
@@ -802,7 +810,7 @@ describe('two systems at once: a pause or a rejected token is per adapter', () =
   const reset = new Date('2026-09-04T10:10:00Z')
 
   /** `behaviour[adapterId]` decides each fetch; every call is recorded per adapter. */
-  function setupTwo({ behaviour, authRetryMs, refreshIntervalMs, list = services } = {}) {
+  function setupTwo({ behaviour, authRetryMs, refreshIntervalMs, list = services, concurrency = 1 } = {}) {
     let nowMs = Date.parse('2026-09-04T10:00:00Z')
     const calls = { github: [], gitlab: [] }
     const adapter = (id, label) => ({
@@ -825,7 +833,7 @@ describe('two systems at once: a pause or a rejected token is per adapter', () =
       adapters: createAdapterRegistry([adapter('github', 'GitHub'), adapter('gitlab', 'GitLab')]),
       now: () => new Date(nowMs),
       logger,
-      concurrency: 1,
+      concurrency,
       ...(authRetryMs !== undefined && { authRetryMs }),
       ...(refreshIntervalMs !== undefined && { refreshIntervalMs })
     })
@@ -1017,6 +1025,192 @@ describe('two systems at once: a pause or a rejected token is per adapter', () =
     const total = logged.error.length + logged.warn.length
     assert.ok(total <= 6, `expected a handful of lines, got ${total}: ${[...logged.error, ...logged.warn].join(' | ')}`)
     assert.equal(logged.error.length, 1, 'the rejected token is said once')
+  })
+
+  // A CI system that hangs must cost only itself. The hung system is listed FIRST, so a shared queue starves
+  // the other one.
+  describe('a hang on one system does not delay the other', () => {
+    const hungFirst = [gl('gl1'), gl('gl2'), gh('gh1'), gh('gh2')]
+    /** Let everything that can run without the hung system run. */
+    const settle = () => new Promise((resolve) => setImmediate(resolve))
+
+    /** GitLab answers at once until `hang()`; from then on its requests wait for `release()`. */
+    function hangableGitlab() {
+      let held = null
+      return {
+        behaviour: (service) => (held ? held.promise.then(() => pipelineFor(service)) : ok(service)),
+        hang() {
+          let release
+          const promise = new Promise((resolve) => (release = resolve))
+          held = { promise, release }
+        },
+        release() {
+          held.release()
+          held = null
+        }
+      }
+    }
+
+    function setupHang({ github = ok, hangNow = true, list = hungFirst, ...options } = {}) {
+      const lab = hangableGitlab()
+      if (hangNow) lab.hang()
+      return { lab, ...setupTwo({ list, behaviour: { github, gitlab: lab.behaviour }, ...options }) }
+    }
+
+    test('the other system is refreshed at once, and again on the next cycle', async () => {
+      const { aggregator, calls, lab } = setupHang()
+      const first = aggregator.refreshAll()
+      await settle()
+      assert.deepEqual(calls.github, ['gh1', 'gh2'], 'first cycle')
+      assert.equal(aggregator.view('gh1').status, 'green')
+
+      const second = aggregator.refreshAll()
+      await settle()
+      assert.deepEqual(calls.github, ['gh1', 'gh2', 'gh1', 'gh2'], 'next cycle, with GitLab still hanging')
+      assert.deepEqual(calls.gitlab, ['gl1'], 'the hung system is not asked again while its refresh is running')
+
+      lab.release()
+      await Promise.all([first, second])
+      assert.deepEqual(calls.gitlab, ['gl1', 'gl2'], 'one refresh of GitLab, shared by both cycles')
+    })
+
+    test('refreshAll resolves only when every system has finished', async () => {
+      const { aggregator, lab } = setupHang()
+      let done = false
+      const first = aggregator.refreshAll().then(() => (done = true))
+      await settle()
+      assert.equal(done, false)
+      lab.release()
+      await first
+      assert.equal(done, true)
+      assert.equal(aggregator.view('gl2').status, 'green')
+    })
+
+    test('`concurrency` is a limit per system', async () => {
+      const running = { github: 0, gitlab: 0 }
+      const peak = { github: 0, gitlab: 0, total: 0 }
+      const slow = (id) => async (service) => {
+        peak[id] = Math.max(peak[id], ++running[id])
+        peak.total = Math.max(peak.total, running.github + running.gitlab)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        running[id]--
+        return pipelineFor(service)
+      }
+      const list = [...['a', 'b', 'c', 'd', 'e'].map(gh), ...['f', 'g', 'h', 'i', 'j'].map(gl)]
+      const { aggregator } = setupTwo({ list, concurrency: 2, behaviour: { github: slow('github'), gitlab: slow('gitlab') } })
+      await aggregator.refreshAll()
+      assert.deepEqual(peak, { github: 2, gitlab: 2, total: 4 })
+    })
+
+    test('warming up and "starting" last until EVERY system has finished a first refresh', async () => {
+      const { aggregator, lab, advance } = setupHang()
+      const first = aggregator.refreshAll()
+      await settle()
+      const second = aggregator.refreshAll()
+      await settle()
+      assert.equal(aggregator.view('gh1').status, 'green')
+      assert.equal(aggregator.warmingUp(), true)
+      assert.equal(aggregator.health().status, 'starting')
+      assert.equal(aggregator.health().lastRefreshAt, null)
+      advance(40_000)
+      lab.release()
+      await Promise.all([first, second])
+      assert.equal(aggregator.health().lastRefreshAt, '2026-09-04T10:00:40.000Z', 'when the last system finished')
+      assert.equal(aggregator.warmingUp(), false)
+      assert.equal(aggregator.health().status, 'ok')
+    })
+
+    test('lastRefreshAt moves only once every system has finished since it last moved', async () => {
+      const { aggregator, lab, advance } = setupHang({ hangNow: false })
+      await aggregator.refreshAll()
+      assert.equal(aggregator.health().lastRefreshAt, '2026-09-04T10:00:00.000Z')
+
+      lab.hang()
+      advance(30_000)
+      const slow = aggregator.refreshAll()
+      await settle()
+      advance(30_000)
+      const next = aggregator.refreshAll() // GitHub finishes a second time, at 10:01:00
+      await settle()
+      assert.equal(aggregator.health().lastRefreshAt, '2026-09-04T10:00:00.000Z', 'GitLab has not finished since')
+
+      advance(30_000)
+      lab.release() // GitLab finishes at 10:01:30
+      await Promise.all([slow, next])
+      assert.equal(aggregator.health().lastRefreshAt, '2026-09-04T10:01:30.000Z', 'now every system has')
+    })
+
+    test('lastSuccessAt does not go backwards when a slow request succeeds after a newer one', async () => {
+      // One GitLab service: a second, asked after the release, would put the newer time back and hide this
+      const { aggregator, lab, advance } = setupHang({ list: [gl('gl1'), gh('gh1')] })
+      const first = aggregator.refreshAll() // GitLab asked at 10:00:00
+      await settle()
+      advance(30_000)
+      const second = aggregator.refreshAll() // GitHub succeeds at 10:00:30
+      await settle()
+      lab.release()
+      await Promise.all([first, second])
+      assert.equal(aggregator.view('gl1').fetchedAt, '2026-09-04T10:00:00.000Z')
+      assert.equal(aggregator.health().lastSuccessAt, '2026-09-04T10:00:30.000Z')
+    })
+
+    test('the status change a healthy system causes is logged while the other still hangs, once', async () => {
+      let broken = false
+      const { aggregator, logged, lab, advance } = setupHang({
+        hangNow: false,
+        github: (s) => (broken ? Promise.reject(new AdapterError('GitHub API responded with 500')) : ok(s))
+      })
+      await aggregator.refreshAll()
+      lab.hang()
+      broken = true
+      const pending = []
+      for (let i = 0; i < 4; i += 1) {
+        advance(30_000)
+        pending.push(aggregator.refreshAll())
+        await settle()
+      }
+      assert.equal(logged.warn.filter((l) => l.startsWith('[health] ok -> degraded')).length, 1, logged.warn.join(' | '))
+      assert.equal(logged.warn.filter((l) => l.startsWith('[health]')).length, 1)
+      lab.release()
+      await Promise.all(pending)
+    })
+
+    test('a pause on the healthy system starts, holds and ends while the other still hangs', async () => {
+      let limitedNow = true
+      const { aggregator, calls, logged, lab, advance } = setupHang({ github: (s) => (limitedNow ? limited() : ok(s)) })
+      const first = aggregator.refreshAll()
+      await settle()
+      advance(30_000)
+      const second = aggregator.refreshAll()
+      await settle()
+      assert.equal(calls.github.length, 1, 'paused: not asked again')
+      assert.match(aggregator.view('gh1').error.message, /paused/i)
+      limitedNow = false
+      advance(10 * 60_000)
+      const third = aggregator.refreshAll()
+      await settle()
+      assert.equal(aggregator.view('gh1').status, 'green')
+      assert.equal(logged.info.filter((l) => /rate limit window is over/.test(l)).length, 1)
+      assert.equal(aggregator.health().lastRefreshAt, null, 'GitLab has still not finished once')
+      lab.release()
+      await Promise.all([first, second, third])
+    })
+
+    test('a refresh that fails outright is not kept as "still running": that system is asked again', async () => {
+      let broken = true
+      // Not even an Error: handling it throws, so GitLab's whole refresh fails, not just one service's
+      const gitlab = (service) => (broken ? Promise.reject(null) : ok(service))
+      const { aggregator, calls } = setupTwo({ list: [gl('gl1'), gh('gh1')], behaviour: { github: ok, gitlab } })
+      // Without this failure the rest of the test would prove nothing
+      await assert.rejects(aggregator.refreshAll(), TypeError)
+      await settle()
+
+      broken = false
+      await assert.doesNotReject(aggregator.refreshAll(), 'the failed refresh must not be handed out again')
+      assert.deepEqual(calls.gitlab, ['gl1', 'gl1'])
+      assert.equal(aggregator.view('gl1').status, 'green')
+      assert.equal(aggregator.warmingUp(), false)
+    })
   })
 
   test('an adapter without a label is called by its id, never by someone else\'s name', async () => {

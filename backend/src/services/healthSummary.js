@@ -45,7 +45,7 @@ function formatAge(ms) {
  * @param views              the aggregator's view of every service
  * @param nowMs              the server's clock
  * @param refreshIntervalMs  how often data is meant to be refreshed, or null when unknown
- * @param lastRefreshAt      when a full refresh last finished, or null if none has
+ * @param lastRefreshAt      when every CI system had last finished a refresh, or null if one never has
  * @param upstreams          the CI systems that have services: [{ id, label, rateLimitedUntil, auth }], where
  *                           rateLimitedUntil is an ISO time refreshing is paused until (or null) and auth is
  *                           { rejected: false } or { rejected: true, retryAt, message, ... }

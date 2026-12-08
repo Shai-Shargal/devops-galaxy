@@ -2,7 +2,8 @@
  * Data refresh scheduler — calls `refresh` immediately, then every `intervalMs`.
  *
  * The timer is unref'd so it never keeps the process alive on its own, and the
- * aggregator coalesces overlapping refreshes, so a slow upstream can't pile up.
+ * aggregator coalesces overlapping refreshes of each CI system, so a slow upstream can't pile up
+ * (and does not keep the others from being refreshed on the next tick).
  */
 
 export function createScheduler({ refresh, intervalMs, logger = console }) {

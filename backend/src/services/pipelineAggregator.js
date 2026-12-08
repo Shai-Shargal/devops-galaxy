@@ -11,6 +11,9 @@
  * A pause and a rejected token belong to ONE CI system (adapter): GitHub being
  * rate limited must not stop GitLab, and a rejected GitLab token must not be
  * blamed on GitHub. So that state is kept per adapter id (`service.dataSource`).
+ *
+ * Scheduling is per system too: each has its own pool of requests and its own refresh in flight, so one
+ * that hangs delays only itself, in this cycle and in the ones after it.
  */
 
 import { AdapterError, AuthError, RateLimitError } from '../errors.js'
@@ -60,12 +63,19 @@ export function createPipelineAggregator({
   const pauses = new Map()
   /** adapterId -> set from that adapter's first 401 until a request succeeds again: { since, retryAt, message } (ISO strings) */
   const authFailures = new Map()
+  /** When a refresh of EVERY system last completed: null until each has finished one */
   let lastRefreshAt = null
   let lastSuccessAt = null
   /** serviceId -> the error message we last logged for it: logs say what CHANGED, not what persists */
   const loggedFailures = new Map()
   let loggedStatus = 'starting'
-  let inFlight = null
+  /** adapterId -> that system's refresh that is running now (a Promise) */
+  const inFlight = new Map()
+  /** adapterIds that have finished a refresh since lastRefreshAt last moved */
+  const finishedSince = new Set()
+
+  /** adapterId -> its services, for each CI system that has any (in registry order) */
+  const bySystem = () => Map.groupBy(registry.all(), (service) => service.dataSource)
 
   /** What the adapter is called in messages: its own label, else its id (never someone else's name). */
   const labelOf = (adapterId) => adapters.get(adapterId).label ?? adapterId
@@ -129,7 +139,8 @@ export function createPipelineAggregator({
         lastAttemptAt: attemptAt,
         error: null
       })
-      lastSuccessAt = attemptAt
+      // Systems refresh independently, so a slow request may succeed after one that was made later
+      if (lastSuccessAt === null || attemptAt > lastSuccessAt) lastSuccessAt = attemptAt
       if (loggedFailures.delete(service.id)) logger.info(`[aggregator] "${service.id}" recovered`)
       if (authFailures.has(adapterId)) {
         logger.info(`[aggregator] ${labelOf(adapterId)} token accepted again; refreshing has resumed`)
@@ -200,8 +211,7 @@ export function createPipelineAggregator({
 
   /** Each CI system that has services, with its own pause and token state (in registry order). */
   function upstreams() {
-    const ids = [...new Set(registry.all().map((service) => service.dataSource))]
-    return ids.map((id) => ({
+    return [...bySystem().keys()].map((id) => ({
       id,
       label: labelOf(id),
       rateLimitedUntil: isPaused(id) && pauses.get(id).reason === 'rate_limit' ? pauses.get(id).until.toISOString() : null,
@@ -245,10 +255,32 @@ export function createPipelineAggregator({
     logger.warn(`[health] ${previous} -> ${status}: ${reasons.join(' ')}`)
   }
 
+  /** One system has finished. "Last refresh" moves only when every system has since it last moved. */
+  function noteFinished(adapterId) {
+    finishedSince.add(adapterId)
+    if (finishedSince.size === bySystem().size) {
+      lastRefreshAt = now().toISOString()
+      finishedSince.clear()
+    }
+    logStatusChange() // says nothing while still "starting"
+  }
+
+  /** Refresh one system's services, or join the refresh of them that is already running. */
+  function refreshSystem(adapterId, services) {
+    let running = inFlight.get(adapterId)
+    if (!running) {
+      running = mapWithConcurrency(services, concurrency, refreshOne)
+        .then(() => noteFinished(adapterId))
+        .finally(() => inFlight.delete(adapterId))
+      inFlight.set(adapterId, running)
+    }
+    return running
+  }
+
   return {
     /**
-     * Refresh every service. Concurrent calls share one in-flight refresh.
-     * Resolves when done; never rejects for per-service failures.
+     * Refresh every service. A system whose previous refresh is still running is not asked again: the call
+     * shares that one. Resolves when every system is done; never rejects for per-service failures.
      */
     refreshAll() {
       for (const id of [...pauses.keys()]) endExpiredPause(id)
@@ -258,23 +290,16 @@ export function createPipelineAggregator({
         for (const service of held) recordPaused(service)
         return Promise.resolve()
       }
-      if (inFlight) return inFlight
-      // refreshOne leaves a paused system's services alone (and says why), so the rest are still refreshed
-      inFlight = mapWithConcurrency(registry.all(), concurrency, refreshOne)
-        .then(() => {
-          lastRefreshAt = now().toISOString()
-          logStatusChange()
-        })
-        .finally(() => {
-          inFlight = null
-        })
-      return inFlight
+      const systems = bySystem()
+      if (systems.size === 0) lastRefreshAt = now().toISOString() // nothing to wait for
+      // refreshOne leaves a paused system's services alone (and says why)
+      return Promise.all([...systems].map(([id, services]) => refreshSystem(id, services))).then(() => {})
     },
 
     /** Current view of one service's pipeline state. */
     view,
 
-    /** True until the first refresh has finished (the same moment health stops saying "starting"). */
+    /** True until every system has finished a first refresh (the same moment health stops saying "starting"). */
     warmingUp: () => lastRefreshAt === null,
 
     /** Operational status for the health endpoint: see healthSummary.js for what the status means. */

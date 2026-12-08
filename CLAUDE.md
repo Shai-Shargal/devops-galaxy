@@ -140,6 +140,13 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
   plain 403 is about one repository and must stay a plain `AdapterError`. Every service a pause holds back records
   *why* in its `error`, so nothing looks untouched. An adapter's resume time is never trusted (`githubRateLimit.js` and
   `usableResumeTime`): a bad value used to be an Invalid Date that threw inside the `catch`.
+- **Scheduling is PER ADAPTER too** (`pipelineAggregator.js`): `refreshAll` keeps one pool (5) and one in-flight promise
+  per `service.dataSource`. Never put a process-wide queue or promise back: measured, 20 hung Jenkins jobs listed first
+  meant GitHub was first asked after 40 s and next after 100 s (30 s interval, 10 s timeout); per system it is asked at
+  0, 30, 60, 90, 120 s. Per-system pools alone are not enough, the shared promise held the next cycle too. `lastRefreshAt` (and so
+  `warmingUp` / `starting`) moves only when EVERY system has finished since it last moved; `lastSuccessAt` takes the
+  newest attempt, as a slow request can succeed after a later one. The `[health]` line is checked whenever any system
+  finishes. Guarded by `tests/refreshIsolation.test.js` (real HTTP).
 - **Health thresholds mirror the UI.** `healthSummary.js` calls data stale when age > 2 x interval + 10 s, the same
   rule as `frontend/src/utils/freshness.ts`; change one, change the other. `server.js` must pass `refreshIntervalMs` to
   the aggregator (a test reads the source: no running process can show it).
@@ -285,8 +292,6 @@ stages by those words.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
 - The Docker CI job (`Test Docker image`) runs on GitHub (Linux) and passes; what is still unverified on Linux is the Docker-secrets token file being readable by uid 1000.
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
-- All adapters share one refresh pool (5), so a **hung** system delays the others: measured, 20 hung Jenkins jobs listed
-  first hold GitHub back 4 timeouts (40 s at the real 10 s), and the next cycle waits too.
 - A timeout while GitHub or GitLab is still sending the body is logged as an unexpected error with a stack (the shared
   helper only wraps the request itself; Jenkins handles it).
 - `/api/dependencies` and `/api/refresh` from the design docs are not built.
