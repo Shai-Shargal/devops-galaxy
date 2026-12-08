@@ -2,22 +2,30 @@
  * Entry point: load config, build the object graph, start refreshing, listen.
  */
 
-import { loadConfig, isLoopbackHost } from './config.js'
+import { loadConfig, isLoopbackHost, refreshIntervalFor } from './config.js'
 import { createApp } from './app.js'
 import { loadServiceRegistry } from './services/serviceRegistry.js'
 import { createPipelineAggregator } from './services/pipelineAggregator.js'
 import { createScheduler } from './services/dataRefresh.js'
 import { createAdapterRegistry } from './adapters/adapterRegistry.js'
 import { createGithubAdapter } from './adapters/githubAdapter.js'
+import { createGitlabAdapter } from './adapters/gitlabAdapter.js'
 
 const config = loadConfig()
 
-const adapters = createAdapterRegistry([
-  createGithubAdapter({ token: config.githubToken, apiUrl: config.githubApiUrl })
-])
 const registry = loadServiceRegistry(config.servicesFiles, {
-  supportedSources: adapters.supportedSources()
+  supportedSources: ['github', 'gitlab'],
+  webUrls: { gitlab: config.gitlabWebUrl }
 })
+const sources = [...new Set(registry.all().map((service) => service.dataSource))]
+// GitLab is only set up when something asks for it, so a GitHub-only install looks exactly as before
+const usesGitlab = sources.includes('gitlab') || Boolean(config.gitlabToken)
+const adapters = createAdapterRegistry([
+  createGithubAdapter({ token: config.githubToken, apiUrl: config.githubApiUrl }),
+  ...(usesGitlab ? [createGitlabAdapter({ token: config.gitlabToken, apiUrl: config.gitlabApiUrl })] : [])
+])
+config.refreshIntervalMs = refreshIntervalFor(config, sources)
+
 const aggregator = createPipelineAggregator({ registry, adapters, refreshIntervalMs: config.refreshIntervalMs })
 const scheduler = createScheduler({
   refresh: () => aggregator.refreshAll(),
@@ -25,10 +33,16 @@ const scheduler = createScheduler({
 })
 const app = createApp({ config, registry, aggregator })
 
+// Where a token came from, never what it is
+const setting = (name, source) => (source === 'file' ? `${name}_FILE` : name)
+if (config.gitlabToken) {
+  console.log(`[server] GitLab token loaded from ${setting('GITLAB_TOKEN', config.gitlabTokenSource)}`)
+} else if (sources.includes('gitlab')) {
+  console.warn('[server] No GitLab token (GITLAB_TOKEN or GITLAB_TOKEN_FILE): only public projects can be read.')
+}
 if (config.githubToken) {
-  // Where it came from, never what it is
-  console.log(`[server] GitHub token loaded from ${config.tokenSource === 'file' ? 'GITHUB_TOKEN_FILE' : 'GITHUB_TOKEN'}`)
-} else {
+  console.log(`[server] GitHub token loaded from ${setting('GITHUB_TOKEN', config.tokenSource)}`)
+} else if (sources.length === 0 || sources.includes('github')) {
   console.warn(
     '[server] No GitHub token (GITHUB_TOKEN or GITHUB_TOKEN_FILE): GitHub allows only 60 requests/hour unauthenticated. ' +
       `Refreshing every ${config.refreshIntervalMs / 1000}s; set a token for faster updates and private repos.`

@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { makeRun, makeJob } from './helpers.js'
+import { makeGlPipeline, makeGlJob } from './gitlabFixtures.js'
 
 const BACKEND = fileURLToPath(new URL('..', import.meta.url))
 const TOKEN = 'ghp_FAKE_TOKEN_FOR_PROCESS_TEST_0123456789'
@@ -378,5 +379,119 @@ describe('what the list tells the browser about warming up and stuck runs (the r
     assert.notEqual(code, 'still running', 'the server started with STUCK_AFTER_MINUTES=2')
     assert.notEqual(code, 0)
     assert.match(output, /STUCK_AFTER_MINUTES/)
+  })
+})
+
+describe('GitHub and GitLab in one server', () => {
+  const GITLAB_TOKEN = 'glpat-FAKE_TOKEN_FOR_PROCESS_TEST'
+  let gitlab
+  let both
+  let gitlabOnly
+
+  before(async () => {
+    gitlab = { seen: [], tokenValid: true }
+    gitlab.server = http.createServer((req, res) => {
+      gitlab.seen.push({ url: req.url, auth: req.headers.authorization ?? null })
+      const send = (status, body) => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(body))
+      }
+      if (!gitlab.tokenValid) return send(401, { message: '401 Unauthorized' })
+      if (req.url.includes('/jobs')) return send(200, [makeGlJob()])
+      send(200, [makeGlPipeline()])
+    })
+    await new Promise((resolve) => gitlab.server.listen(0, '127.0.0.1', resolve))
+    gitlab.url = `http://127.0.0.1:${gitlab.server.address().port}/api/v4`
+
+    const gitlabService = { id: 'web', name: 'Web', team: 'T', dataSource: 'gitlab', dataSourceId: 'acme/platform/web' }
+    both = path.join(tmp, 'both.json')
+    writeFileSync(both, JSON.stringify({
+      services: [{ id: 'api', name: 'API', team: 'T', dataSource: 'github', dataSourceId: 'acme/api', workflow: 'ci.yml' }, gitlabService]
+    }))
+    gitlabOnly = path.join(tmp, 'gitlab-only.json')
+    writeFileSync(gitlabOnly, JSON.stringify({ services: [gitlabService] }))
+  })
+
+  after(async () => {
+    gitlab.server.closeAllConnections()
+    await new Promise((resolve) => gitlab.server.close(resolve))
+  })
+
+  const list = async (backend) => (await fetch(`http://127.0.0.1:${backend.port}/api/services`)).json()
+  const allGreen = (backend, count) => () =>
+    list(backend).then((body) => body.services.filter((s) => s.status === 'green').length === count && body)
+
+  test('both are served, and each token goes only to its own system', async () => {
+    gitlab.seen = []
+    fake.lastAuth = null
+    const backend = await startBackend({ SERVICES_FILE: both, GITLAB_API_URL: gitlab.url, GITLAB_TOKEN })
+    try {
+      const body = await until(allGreen(backend, 2), 'both services green')
+      assert.equal(body.services.find((s) => s.id === 'web').repository, `${gitlab.url.replace('/api/v4', '')}/acme/platform/web`)
+      assert.ok(gitlab.seen.length > 0)
+      assert.ok(gitlab.seen.every((r) => r.auth === `Bearer ${GITLAB_TOKEN}`), 'GitLab gets the GitLab token')
+      assert.equal(fake.lastAuth, `Bearer ${TOKEN}`, 'GitHub gets the GitHub token')
+      assert.match(backend.output(), /GitLab token loaded from GITLAB_TOKEN/)
+      assert.ok(!backend.output().includes(GITLAB_TOKEN), 'and the token itself is never printed')
+      const health = await backend.health()
+      assert.deepEqual(Object.keys(health.adapters).sort(), ['github', 'gitlab'])
+      assert.deepEqual(Object.keys(health.upstream).sort(), ['github', 'gitlab'])
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('a rejected GitLab token leaves GitHub live: degraded, naming GitLab and its setting', async () => {
+    gitlab.tokenValid = false
+    const backend = await startBackend({ SERVICES_FILE: both, GITLAB_API_URL: gitlab.url, GITLAB_TOKEN })
+    try {
+      const health = await until(async () => {
+        const h = await backend.health()
+        return h.status !== 'starting' && h
+      }, 'the first refresh')
+      assert.equal(health.status, 'degraded')
+      assert.equal(health.auth.adapter, 'gitlab')
+      assert.match(health.reasons.join(' '), /GitLab rejected the token.*GITLAB_TOKEN/)
+      const body = await list(backend)
+      assert.equal(body.services.find((s) => s.id === 'api').status, 'green')
+      assert.equal(body.services.find((s) => s.id === 'web').status, 'unknown')
+    } finally {
+      gitlab.tokenValid = true
+      await backend.stop()
+    }
+  })
+
+  test('GitLab only, no tokens: refreshes every 30 s, with no warning about GitHub', async () => {
+    gitlab.seen = []
+    const backend = await startBackend({
+      SERVICES_FILE: gitlabOnly,
+      GITLAB_API_URL: gitlab.url,
+      GITHUB_TOKEN: undefined,
+      REFRESH_INTERVAL: undefined
+    })
+    try {
+      await until(allGreen(backend, 1), 'the GitLab service green')
+      assert.match(backend.output(), /refresh every 30s/)
+      assert.doesNotMatch(backend.output(), /No GitHub token/)
+      assert.match(backend.output(), /No GitLab token.*public projects/)
+      assert.ok(gitlab.seen.every((r) => r.auth === null), 'nothing to send, nothing sent')
+    } finally {
+      await backend.stop()
+    }
+  })
+
+  test('with no GitLab services and no GitLab token, GitLab does not appear in health at all', async () => {
+    const backend = await startBackend()
+    try {
+      const health = await until(async () => {
+        const h = await backend.health()
+        return h.status === 'ok' && h
+      }, 'ok')
+      assert.deepEqual(Object.keys(health.upstream), ['github'])
+      assert.deepEqual(Object.keys(health.adapters), ['github'])
+      assert.doesNotMatch(backend.output(), /GitLab/)
+    } finally {
+      await backend.stop()
+    }
   })
 })

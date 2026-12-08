@@ -16,6 +16,8 @@ export interface FakeGithub {
   tokenValid: boolean
   /** Every answer waits this long (ms): GitHub being slow, e.g. while the backend is still warming up */
   delayMs: number
+  /** true: every request is answered 429 (rate limited for ten minutes) */
+  limited: boolean
   close: () => Promise<void>
 }
 
@@ -46,7 +48,7 @@ function runFor(repo: string, mode: string): Record<string, unknown> {
 }
 
 export async function startFakeGithub(): Promise<FakeGithub> {
-  const fake: FakeGithub = { url: '', modes: {}, tokenValid: true, delayMs: 0, close: async () => {} }
+  const fake: FakeGithub = { url: '', modes: {}, tokenValid: true, delayMs: 0, limited: false, close: async () => {} }
   const server = http.createServer((req, res) => {
     const send = (status: number, body: unknown): void => {
       const write = (): void => {
@@ -55,6 +57,10 @@ export async function startFakeGithub(): Promise<FakeGithub> {
       }
       if (fake.delayMs > 0) setTimeout(write, fake.delayMs)
       else write()
+    }
+    if (fake.limited) {
+      res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '600' })
+      return void res.end(JSON.stringify({ message: 'rate limited' }))
     }
     if (req.headers.authorization && !fake.tokenValid) return send(401, { message: 'Bad credentials' })
 

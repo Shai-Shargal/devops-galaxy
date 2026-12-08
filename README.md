@@ -80,6 +80,8 @@ VITE_DATA_SOURCE=real npm run dev     # or open http://localhost:5173/?api=real
 
 In live mode the galaxy is read-only (services are configured in `backend/data/services.json`), refreshes at the backend's own interval (30 s with a token; the browser follows whatever `REFRESH_INTERVAL` is set to, kept between 5 s and 5 min), and shows a notice if the backend becomes unreachable. Without `VITE_DATA_SOURCE` or `?api=`, `npm run dev` uses mock data and production builds use the backend.
 
+**GitLab** projects can sit in the same galaxy: add services with `"dataSource": "gitlab"` and, for private projects, a `GITLAB_TOKEN` (see [backend/README.md](backend/README.md)). Each system has its own rate-limit pause and token handling.
+
 **Use a GitHub token for anything beyond a few services.** Without one GitHub allows 60 requests/hour, which is about 5 services at the default 5-minute refresh. Put `GITHUB_TOKEN=…` in `backend/.env` (read-only access is enough); the default refresh then becomes 30 s, and because requests are conditional (`ETag`), a refresh where nothing changed costs nothing against the limit. See [backend/README.md](backend/README.md) for every setting and for how to add your own services.
 
 ### Tests and checks
@@ -149,7 +151,7 @@ devops-galaxy/
 - The Add Service dialog is a proper modal: it is announced as a dialog with a label, Escape closes it (not while a save is in flight), Tab and Shift+Tab wrap around inside it, and focus goes back to the button that opened it
 - Dependency arrows between planets (highlighted for the selected service, red when the dependency is failing)
 - Detail panel: pipeline stages with durations, last commit, dependencies in both directions
-- Live GitHub Actions status via the backend, with stale-data handling, rate-limit backoff, token-expiry handling, and an "unknown" state
+- Live GitHub Actions and GitLab CI status via the backend, with stale-data handling, rate-limit backoff, token-expiry handling, and an "unknown" state
 - A planet says more than its colour, and never by colour alone (a small badge, plus the words in its accessible name, tooltip and detail panel): **loading** while the backend is warming up (the header says "Loading status…" and the counters show "–" instead of zeros), **no runs yet** (a hollow dot), **unreachable** (the upstream failed and there is nothing earlier to show), **out of date** (the last refresh failed, so this is the last known status), **waiting for approval**, **queued**, and **stuck** (an unfinished run older than `STUCK_AFTER_MINUTES`, 60 by default: "queued for 3 days"). The demo data shows a stale, a stuck and a no-runs service
 - Operator health: `ok` / `degraded` / `down` with reasons, separate live and ready endpoints, one log line per change
 - The browser polls at the backend's `refreshIntervalMs` (bounded to 5 s – 5 min; 30 s until the backend has said)
@@ -159,7 +161,7 @@ devops-galaxy/
 - Click empty space to clear the selection
 
 **Not built yet** (measured against [docs/02-requirements.md](docs/02-requirements.md))
-- Jenkins and GitLab adapters (the architecture supports them; only GitHub exists)
+- A Jenkins adapter (the architecture supports it; GitHub and GitLab exist)
 - Zoom/pan
 - Authentication, a database, alerting and history (all deliberately out of scope for now)
 

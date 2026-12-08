@@ -7,6 +7,8 @@
  */
 
 import { readFileSync } from 'node:fs'
+import { githubServiceRules } from '../adapters/githubMapping.js'
+import { gitlabServiceRules } from '../adapters/gitlabMapping.js'
 
 /**
  * The most services the dashboard supports. The frontend's galaxy layout is
@@ -16,10 +18,6 @@ import { readFileSync } from 'node:fs'
 export const MAX_SERVICES = 50
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/
-// GitHub "owner/repo": letters, digits, '.', '_' and '-'
-const GITHUB_REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
-// A workflow file name ("ci.yml") or numeric workflow id
-const WORKFLOW_PATTERN = /^[A-Za-z0-9_.-]+$/
 
 function requireString(service, field, where) {
   const value = service[field]
@@ -40,9 +38,13 @@ function optionalString(service, field, where) {
 
 /**
  * Validate raw parsed JSON and return normalized service definitions.
- * `supportedSources` is the set of dataSource values that have an adapter.
+ * `supportedSources` is the set of dataSource values that have an adapter. What a `dataSourceId`
+ * looks like differs per system, so each adapter's rules say; `webUrls` points repository links at
+ * a self-hosted instance.
  */
-export function parseServices(raw, { supportedSources, maxServices = MAX_SERVICES }) {
+export function parseServices(raw, { supportedSources, maxServices = MAX_SERVICES, webUrls = {} }) {
+  const rulesBySource = { github: githubServiceRules(), gitlab: gitlabServiceRules(webUrls.gitlab) }
+
   if (!raw || !Array.isArray(raw.services)) {
     throw new Error('services config must be an object with a "services" array')
   }
@@ -71,15 +73,11 @@ export function parseServices(raw, { supportedSources, maxServices = MAX_SERVICE
       )
     }
 
+    const rules = rulesBySource[dataSource]
+    if (!rules) throw new Error(`${where}: there are no rules for dataSource "${dataSource}"`)
     const dataSourceId = requireString(entry, 'dataSourceId', where)
-    if (dataSource === 'github' && !GITHUB_REPO_PATTERN.test(dataSourceId)) {
-      throw new Error(`${where}: dataSourceId must look like "owner/repo" (got "${dataSourceId}")`)
-    }
-
     const workflow = optionalString(entry, 'workflow', where)
-    if (workflow !== undefined && !WORKFLOW_PATTERN.test(workflow)) {
-      throw new Error(`${where}: "workflow" must be a workflow file name like "ci.yml"`)
-    }
+    rules.validate({ dataSourceId, workflow, where })
 
     const dependsOn = entry.dependsOn ?? []
     if (!Array.isArray(dependsOn) || dependsOn.some((d) => typeof d !== 'string')) {
@@ -91,9 +89,7 @@ export function parseServices(raw, { supportedSources, maxServices = MAX_SERVICE
       name: requireString(entry, 'name', where),
       description: optionalString(entry, 'description', where) ?? '',
       team: requireString(entry, 'team', where),
-      repository:
-        optionalString(entry, 'repository', where) ??
-        (dataSource === 'github' ? `https://github.com/${dataSourceId}` : ''),
+      repository: optionalString(entry, 'repository', where) ?? rules.repositoryUrl(dataSourceId),
       documentation: optionalString(entry, 'documentation', where) ?? '',
       dataSource,
       dataSourceId,

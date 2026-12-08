@@ -1,8 +1,8 @@
 /**
  * The contract between the backend and the frontend, pinned in a file.
  *
- * The REAL path produces the response (a fake GitHub behind the real adapter, aggregator and Express
- * app, on a fixed clock) and it is compared with the checked-in golden file in /contract. The
+ * The REAL path produces the response (a fake GitHub and a fake GitLab behind the real adapters,
+ * aggregator and Express app, on a fixed clock) and it is compared with the checked-in golden file in /contract. The
  * frontend test (frontend/src/services/contract.test.ts) reads the same file and maps it. So a change
  * to what the API sends fails here until the golden file is regenerated, and the regenerated diff is
  * what the frontend then has to cope with: the two sides cannot drift apart unnoticed.
@@ -17,10 +17,12 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { createApp } from '../src/app.js'
 import { createGithubAdapter } from '../src/adapters/githubAdapter.js'
+import { createGitlabAdapter } from '../src/adapters/gitlabAdapter.js'
 import { createAdapterRegistry } from '../src/adapters/adapterRegistry.js'
 import { createPipelineAggregator } from '../src/services/pipelineAggregator.js'
 import { createServiceRegistry } from '../src/services/serviceRegistry.js'
 import { makeRun, makeJob, makeService, jsonResponse, silentLogger } from './helpers.js'
+import { makeGlPipeline, makeGlJob } from './gitlabFixtures.js'
 
 const CONTRACT_DIR = fileURLToPath(new URL('../../contract/', import.meta.url))
 const NOW = Date.parse('2026-09-04T12:00:00Z')
@@ -56,6 +58,16 @@ const SCENARIOS = {
 
 const DEPENDENCIES = { ok: ['failing'], 'queued-stuck': ['ok'], waiting: ['ok', 'failing'] }
 
+/** A failed GitLab pipeline: the same situation as "failing", from the other system. */
+const gitlabFetch = async (url) =>
+  new URL(url).pathname.endsWith('/jobs')
+    ? jsonResponse([
+        makeGlJob({ name: 'compile', stage: 'build' }),
+        makeGlJob({ id: 2, name: 'unit', stage: 'test', status: 'failed' }),
+        makeGlJob({ id: 3, name: 'ship', stage: 'deploy', status: 'skipped', started_at: null, finished_at: null })
+      ])
+    : jsonResponse([makeGlPipeline({ status: 'failed' })])
+
 /** A fake GitHub as a `fetch`: answers by repository, so the real adapter does all the talking. */
 function fakeGithub() {
   const calls = {}
@@ -76,12 +88,22 @@ function fakeGithub() {
 
 function build() {
   const now = () => new Date(NOW)
-  const registry = createServiceRegistry(
-    Object.keys(SCENARIOS).map((id) =>
+  const registry = createServiceRegistry([
+    ...Object.keys(SCENARIOS).map((id) =>
       makeService({ id, name: id, dataSourceId: `acme/${id}`, dependsOn: DEPENDENCIES[id] ?? [] })
-    )
-  )
-  const adapters = createAdapterRegistry([createGithubAdapter({ token: 'ghp_FAKE', apiUrl: 'http://github.test', fetchImpl: fakeGithub(), now })])
+    ),
+    makeService({
+      id: 'on-gitlab',
+      name: 'on-gitlab',
+      dataSource: 'gitlab',
+      dataSourceId: 'acme/platform/api',
+      repository: 'https://gitlab.com/acme/platform/api'
+    })
+  ])
+  const adapters = createAdapterRegistry([
+    createGithubAdapter({ token: 'ghp_FAKE', apiUrl: 'http://github.test', fetchImpl: fakeGithub(), now }),
+    createGitlabAdapter({ token: 'glpat-FAKE', apiUrl: 'http://gitlab.test/api/v4', fetchImpl: gitlabFetch, now })
+  ])
   const aggregator = createPipelineAggregator({ registry, adapters, now, logger: silentLogger, refreshIntervalMs: REFRESH_MS })
   const app = createApp({ config: { corsOrigins: [], githubToken: 'ghp_FAKE', refreshIntervalMs: REFRESH_MS, stuckAfterMs: 60 * 60_000 }, registry, aggregator, logger: silentLogger, now: () => NOW })
   return { app, aggregator }
@@ -130,6 +152,21 @@ describe('the API response, as the frontend receives it', () => {
     await aggregator.refreshAll()
     await aggregator.refreshAll() // the second one fails for "flaky": its data is now stale
     checkAgainstGolden('services.golden.json', await listOf(app))
+  })
+
+  test('a GitLab service is sent in exactly the shape of a GitHub one (the frontend needs no second path)', () => {
+    const { services } = JSON.parse(readFileSync(path.join(CONTRACT_DIR, 'services.golden.json'), 'utf8'))
+    const github = services.find((s) => s.id === 'failing')
+    const gitlab = services.find((s) => s.id === 'on-gitlab')
+    const shape = (value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, shape(value[k])]))
+        : Array.isArray(value)
+          ? value.slice(0, 1).map(shape)
+          : typeof value
+    // A step that never ran has no times on GitLab; GitHub's fake gives every job some
+    const ran = (s) => ({ ...s, pipeline: { ...s.pipeline, stages: { build: s.pipeline.stages.build }, jobs: s.pipeline.jobs.slice(0, 1) } })
+    assert.deepEqual(shape(ran(gitlab)), shape(ran(github)))
   })
 
   test('no commit author email anywhere in the golden file (the API is unauthenticated)', () => {

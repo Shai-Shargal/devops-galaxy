@@ -3,6 +3,10 @@
  * No I/O here, so every rule can be unit-tested with plain objects.
  */
 
+import { stageForJob, groupStages, secondsBetween, firstLine } from './stages.js'
+
+export { stageForJob }
+
 const FAILING_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure', 'action_required'])
 
 /**
@@ -71,21 +75,6 @@ export function pickRun(runs, repo) {
   return null
 }
 
-// Order matters: "Build and deploy" counts as deploy, "test-build" as test.
-const STAGE_PATTERNS = [
-  ['deploy', /deploy|release|publish|ship/i],
-  ['test', /test|spec|e2e|coverage/i],
-  ['build', /build|compile|lint|typecheck|type-check|package|bundle|install|check/i]
-]
-
-/** Which of the model's build/test/deploy stages a job belongs to, or null. */
-export function stageForJob(jobName) {
-  for (const [stage, pattern] of STAGE_PATTERNS) {
-    if (pattern.test(jobName)) return stage
-  }
-  return null
-}
-
 /** Job state in the frontend's stage vocabulary. */
 export function jobStageStatus(job) {
   if (job.status !== 'completed') return 'running'
@@ -101,24 +90,6 @@ export function jobStageStatus(job) {
   }
 }
 
-// When several jobs share a stage (e.g. a test matrix) the worst state wins.
-const STAGE_STATUS_PRIORITY = ['failed', 'running', 'passed', 'skipped']
-
-function secondsBetween(start, end) {
-  if (!start || !end) return null
-  return Math.max(0, Math.round((new Date(end) - new Date(start)) / 1000))
-}
-
-function earliest(values) {
-  const present = values.filter(Boolean).sort()
-  return present[0] ?? null
-}
-
-function latest(values) {
-  const present = values.filter(Boolean).sort()
-  return present.at(-1) ?? null
-}
-
 /** Per-job summary, kept alongside stages so unmatched jobs are never hidden. */
 export function summarizeJobs(jobs) {
   return jobs.map((job) => ({
@@ -132,39 +103,38 @@ export function summarizeJobs(jobs) {
   }))
 }
 
-/**
- * Group jobs into the build/test/deploy stages. Stages with no matching
- * job are omitted. Duration is the wall-clock span of the stage's jobs
- * (they run in parallel), in seconds.
- */
+/** Group jobs into the build/test/deploy stages (by job name: GitHub has no stages of its own). */
 export function buildStages(jobs) {
-  const grouped = {}
-  for (const job of jobs) {
-    const stage = stageForJob(job.name)
-    if (!stage) continue
-    ;(grouped[stage] ??= []).push(job)
-  }
-
-  const stages = {}
-  for (const [stage, stageJobs] of Object.entries(grouped)) {
-    const statuses = stageJobs.map(jobStageStatus)
-    const allCompleted = stageJobs.every((j) => j.status === 'completed')
-    const startedAt = earliest(stageJobs.map((j) => j.started_at))
-    const completedAt = allCompleted ? latest(stageJobs.map((j) => j.completed_at)) : null
-
-    stages[stage] = {
-      status: STAGE_STATUS_PRIORITY.find((s) => statuses.includes(s)),
-      startedAt,
-      completedAt,
-      duration: secondsBetween(startedAt, completedAt),
-      url: stageJobs[0].html_url ?? null
-    }
-  }
-  return stages
+  return groupStages(
+    jobs.map((job) => ({
+      stage: stageForJob(job.name),
+      status: jobStageStatus(job),
+      startedAt: job.started_at ?? null,
+      completedAt: job.completed_at ?? null,
+      done: job.status === 'completed',
+      url: job.html_url ?? null
+    }))
+  )
 }
 
-function firstLine(text) {
-  return (text ?? '').split('\n')[0].trim()
+// A workflow file name ("ci.yml") or numeric workflow id
+const WORKFLOW_PATTERN = /^[A-Za-z0-9_.-]+$/
+// "owner/repo": letters, digits, '.', '_' and '-'
+const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+
+/** What a GitHub entry in services.json must look like, and where its repository link goes. */
+export function githubServiceRules() {
+  return {
+    validate({ dataSourceId, workflow, where }) {
+      if (!REPO_PATTERN.test(dataSourceId)) {
+        throw new Error(`${where}: dataSourceId must look like "owner/repo" (got "${dataSourceId}")`)
+      }
+      if (workflow !== undefined && !WORKFLOW_PATTERN.test(workflow)) {
+        throw new Error(`${where}: "workflow" must be a workflow file name like "ci.yml"`)
+      }
+    },
+    repositoryUrl: (dataSourceId) => `https://github.com/${dataSourceId}`
+  }
 }
 
 /** Assemble the pipeline object the API returns for one service. */

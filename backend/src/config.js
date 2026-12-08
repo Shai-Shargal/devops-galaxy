@@ -70,33 +70,68 @@ function parseDataSource(raw) {
 }
 
 /**
- * The GitHub token, and where it came from. GITHUB_TOKEN_FILE (a Docker/Kubernetes secret mounted as a
- * file) wins over GITHUB_TOKEN, so a deployment can keep the token out of the environment, where
- * `docker inspect` would show it. Errors name the setting and the path, never the content.
+ * A token and where it came from. `<NAME>_FILE` (a Docker/Kubernetes secret mounted as a file) wins
+ * over `<NAME>`, so a deployment can keep the token out of the environment, where `docker inspect`
+ * would show it. Errors name the setting and the path, never the content.
  */
-function loadGithubToken(env, readFile) {
-  const file = env.GITHUB_TOKEN_FILE?.trim()
+function loadSecret(env, readFile, name) {
+  const setting = `${name}_FILE`
+  const file = env[setting]?.trim()
   if (file) {
     let content
     try {
       content = readFile(file)
     } catch (err) {
-      throw new Error(`GITHUB_TOKEN_FILE "${file}" could not be read: ${err.code ?? 'unknown error'}`, { cause: err })
+      throw new Error(`${setting} "${file}" could not be read: ${err.code ?? 'unknown error'}`, { cause: err })
     }
     const token = String(content).trim()
-    if (token === '') throw new Error(`GITHUB_TOKEN_FILE "${file}" is empty`)
-    if (/\s/.test(token)) throw new Error(`GITHUB_TOKEN_FILE "${file}" must contain just the token, on one line`)
-    return { githubToken: token, tokenSource: 'file' }
+    if (token === '') throw new Error(`${setting} "${file}" is empty`)
+    if (/\s/.test(token)) throw new Error(`${setting} "${file}" must contain just the token, on one line`)
+    return { token, source: 'file' }
   }
-  const token = env.GITHUB_TOKEN?.trim() || null
-  return { githubToken: token, tokenSource: token ? 'env' : null }
+  const token = env[name]?.trim() || null
+  return { token, source: token ? 'env' : null }
+}
+
+const DEFAULT_GITLAB_API_URL = 'https://gitlab.com/api/v4'
+
+/**
+ * GITLAB_API_URL (a self-hosted GitLab). Its host also ends up in repository links served to every
+ * browser, so credentials or a query string in it are refused. The value is never echoed.
+ */
+function parseGitlabApiUrl(raw) {
+  const text = (raw ?? '').trim()
+  if (text === '') return DEFAULT_GITLAB_API_URL
+  let url = null
+  try {
+    url = new URL(text)
+  } catch {
+    // reported below
+  }
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('GITLAB_API_URL must be an http(s) URL like "https://git.example.com/api/v4", without user, password or query')
+  }
+  return text.replace(/\/+$/, '')
+}
+
+/**
+ * How often to refresh, once it is known which systems have services. Only GitHub without a token
+ * (60 requests an hour) needs the slow default; REFRESH_INTERVAL always wins.
+ */
+export function refreshIntervalFor(config, sources) {
+  if (!config.refreshIntervalIsDefault || sources.length === 0) return config.refreshIntervalMs
+  const slow = sources.includes('github') && !config.githubToken
+  return slow ? DEFAULT_INTERVAL_WITHOUT_TOKEN_MS : DEFAULT_INTERVAL_WITH_TOKEN_MS
 }
 
 export function loadConfig(env = process.env, { readFile = (file) => readFileSync(file, 'utf8') } = {}) {
-  const { githubToken, tokenSource } = loadGithubToken(env, readFile)
+  const { token: githubToken, source: tokenSource } = loadSecret(env, readFile, 'GITHUB_TOKEN')
+  const { token: gitlabToken, source: gitlabTokenSource } = loadSecret(env, readFile, 'GITLAB_TOKEN')
+  const gitlabApiUrl = parseGitlabApiUrl(env.GITLAB_API_URL)
 
+  const refreshIntervalIsDefault = env.REFRESH_INTERVAL === undefined || env.REFRESH_INTERVAL === ''
   const refreshIntervalMs =
-    env.REFRESH_INTERVAL === undefined || env.REFRESH_INTERVAL === ''
+    refreshIntervalIsDefault
       ? githubToken
         ? DEFAULT_INTERVAL_WITH_TOKEN_MS
         : DEFAULT_INTERVAL_WITHOUT_TOKEN_MS
@@ -119,7 +154,13 @@ export function loadConfig(env = process.env, { readFile = (file) => readFileSyn
     publicApiUrl: parsePublicApiUrl(env.PUBLIC_API_URL),
     dataSource: parseDataSource(env.DATA_SOURCE),
     githubApiUrl: (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, ''),
+    gitlabToken,
+    gitlabTokenSource,
+    gitlabApiUrl,
+    // Where a person looks at a project: the API URL without its "/api/v4"
+    gitlabWebUrl: gitlabApiUrl.replace(/\/api\/v4$/, ''),
     refreshIntervalMs,
+    refreshIntervalIsDefault,
     // An unfinished run older than this is flagged "stuck" (settings are in minutes, held in ms)
     stuckAfterMs: parseStuckAfter(env.STUCK_AFTER_MINUTES),
     // One or more services files (comma-separated), merged in order

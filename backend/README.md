@@ -1,8 +1,8 @@
 # DevOps Galaxy Backend
 
 Express API that aggregates CI/CD pipeline status for the services listed in
-[`data/services.json`](data/services.json). Today it supports **GitHub Actions**;
-Jenkins and GitLab are planned (see `docs/04-architecture.md`).
+[`data/services.json`](data/services.json). It supports **GitHub Actions** and **GitLab CI**
+(see "GitLab"); Jenkins is planned (see `docs/04-architecture.md`).
 
 ## Run it
 
@@ -32,7 +32,9 @@ curl localhost:3000/api/services/vite/pipeline
 | `HOST` | `127.0.0.1` | The interface to listen on. The default means only this machine can connect, because **the API has no authentication** and serves CI status and commit messages (including those of private repositories). Set `0.0.0.0` to accept other machines (for example inside a container), and then put it behind a reverse proxy or network rule you control; the server prints a warning when you do. |
 | `GITHUB_TOKEN` | _unset_ | Optional for public repos, required for private ones. Read-only access is enough. |
 | `GITHUB_TOKEN_FILE` | _unset_ | A file holding just the token (a Docker secret: `/run/secrets/github_token`). Wins over `GITHUB_TOKEN`, keeps the token out of the process environment (where `docker inspect` shows it), and stops the start if the file is missing, empty or holds more than the token. The log says which source was used, never the token. |
-| `REFRESH_INTERVAL` | `30000` with a token, `300000` without | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
+| `GITLAB_TOKEN`, `GITLAB_TOKEN_FILE` | _unset_ | Optional for public projects, required for private ones: a token with the `read_api` scope. The `_FILE` form works like GitHub's. |
+| `GITLAB_API_URL` | `https://gitlab.com/api/v4` | For a self-hosted GitLab. Repository links follow it. User, password or query in the URL are refused. |
+| `REFRESH_INTERVAL` | `30000`; `300000` when GitHub services have no token | Milliseconds between refreshes. Unauthenticated GitHub allows only 60 requests/hour, hence the slower default. |
 | `STUCK_AFTER_MINUTES` | `60` | A queued, waiting or running run older than this is reported as `stuck` (5 to 10080). One value for every service: a legitimately long pipeline needs a larger one. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to call the API. |
 | `SERVICES_FILE` | `data/services.json` | The service registry file, or several separated by commas (merged in order; see "Private repositories"). |
@@ -63,6 +65,33 @@ pipeline green, red or orange on demand). Replace them with your own:
 
 `id`, `name`, `team`, `dataSource` and `dataSourceId` are required. The file is
 validated at startup, so mistakes fail fast with a clear message.
+
+### GitLab
+
+```json
+{
+  "id": "web",
+  "name": "Web",
+  "team": "Web Team",
+  "dataSource": "gitlab",
+  "dataSourceId": "my-group/platform/web",
+  "branch": "main"
+}
+```
+
+`dataSourceId` is the project path, subgroups included. There is no `workflow`: GitLab has one pipeline per
+branch, and setting it is refused. How it is read:
+
+- **Colour:** `success` green, `failed` red; `canceled` and `skipped` are passed over for an older pipeline; anything
+  else is orange. `manual` is shown as waiting; `pending`, `created`, `scheduled` and the like as queued.
+  Merge-request, child and on-demand scan pipelines are ignored.
+- **Stages:** GitLab's own stage name is sorted into build / test / deploy, with the job name as a fallback; a stage
+  that matches neither is not shown. A job that is allowed to fail does not fail its stage. A stage in which nothing
+  has started yet is left out.
+- **Cost:** two requests per service per refresh, one when the pipeline is finished and unchanged. On gitlab.com
+  without a token, a `304` still counted against the limit (500 requests/minute when measured).
+- **Limits:** only the first 100 jobs of a pipeline are read, so a larger one can miss jobs in its stages.
+  Self-hosted instances and private projects have been exercised only against a fake.
 
 ### How many services
 
@@ -128,7 +157,8 @@ job is still listed under `jobs` so nothing is hidden.
 - A failed refresh never discards good data: the last pipeline keeps being served,
   marked `"stale": true` with the error message.
 - **A pause and a rejected token belong to one CI system.** Each adapter has its own, so one system being limited
-  or rejecting its token never stops, or is blamed on, another. Only GitHub exists today.
+  or rejecting its token never stops, or is blamed on, another. The examples below are GitHub's; GitLab behaves the
+  same, with its own `Retry-After` / `RateLimit-Reset` headers and `GITLAB_TOKEN`.
 - **Rate limit:** that system's refreshing pauses until GitHub's reset time (`Retry-After`, given as seconds or as
   an HTTP date, or `x-ratelimit-reset`; an unusable value means 60 s, and nothing is believed beyond
   2 hours). Every service the pause holds back says so in its `error`
@@ -262,8 +292,12 @@ src/
 │   └── dataRefresh.js           scheduler
 └── adapters/
     ├── adapterRegistry.js       dataSource -> adapter
+    ├── conditionalGet.js        shared: ETag requests, timeout, request counters
+    ├── stages.js                shared, pure: the build / test / deploy stages
     ├── githubAdapter.js         HTTP: runs + jobs, auth, rate limits, jobs cache
     ├── githubRateLimit.js       pure: when may we ask again (Retry-After seconds or date, reset epoch)
-    └── githubMapping.js         pure: run/job -> status, stages, pipeline shape
+    ├── githubMapping.js         pure: run/job -> status, stages, pipeline shape, services.json rules
+    ├── gitlabAdapter.js         HTTP: pipelines + jobs, auth, rate limits, jobs cache
+    └── gitlabMapping.js         pure: the same for GitLab
 tests/                           node:test, one file per module
 ```

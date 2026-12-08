@@ -1,0 +1,6 @@
+{
+  "services": [
+    { "id": "hub-api", "name": "hub-api", "team": "T", "dataSource": "github", "dataSourceId": "acme/hub-api", "workflow": "ci.yml" },
+    { "id": "lab-web", "name": "lab-web", "team": "T", "dataSource": "gitlab", "dataSourceId": "acme/platform/web", "dependsOn": ["hub-api"] }
+  ]
+}

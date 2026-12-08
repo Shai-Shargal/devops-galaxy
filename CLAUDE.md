@@ -61,6 +61,10 @@ Browser ── GET /api/services?include=pipeline ──▶ Express ── condi
  polls at refreshIntervalMs (30s fallback)                    in-memory status, refreshed in the background
 ```
 
+- **Adapters** (`backend/src/adapters`): GitHub and GitLab, each an HTTP adapter plus a pure mapping module; both use
+  `conditionalGet.js` and `stages.js`. An adapter has `id`, `label`, `fetchPipeline(service)` (the SAME pipeline shape,
+  or null), `stats()`, and throws `AuthError` / `RateLimitError` / `AdapterError`. Its `services.json` rules live in its
+  mapping module (`githubServiceRules`, `gitlabServiceRules`). GitLab is registered only when a service or a token asks.
 - **Backend** (`backend/src`): `server.js` wires everything; `services/serviceRegistry.js` validates the service
   list; `services/pipelineAggregator.js` owns status (stale-on-failure, rate-limit pause); `adapters/githubAdapter.js`
   does HTTP; `adapters/githubMapping.js` is pure (status rules, stage grouping). A request **never** triggers a
@@ -240,6 +244,18 @@ stages by those words.
   The frontend suite runs on Node 22 and 24. Dependabot (`.github/dependabot.yml`) opens weekly grouped updates for npm
   (backend, frontend, e2e), GitHub Actions and Docker; Actions stay pinned to commit SHAs, so review those PRs, don't just merge.
 
+## GitLab (checked against the real gitlab.com API without a token)
+
+- Token goes as `Authorization: Bearer`, NOT `PRIVATE-TOKEN`: fetch drops `Authorization` on a cross-origin redirect
+  but would forward a custom header.
+- Retrying a job keeps the pipeline id (like GitHub's re-run): the jobs cache is keyed `id:updated_at`.
+  It also keeps `created_at`, so "active since" comes from the running/pending jobs' `created_at` (else a retried old
+  pipeline claims "stuck").
+- `created` jobs have not started; a stage made only of them is left out. Found with real data, not by the fake.
+- `GITLAB_API_URL` and `GITLAB_TOKEN` / `_FILE` mirror GitHub's. Default refresh is 30 s unless GitHub services have no token.
+- Not verified: a private project with a real token, a self-hosted instance, pipelines over 100 jobs (only the first
+  page is read). A manual job's planet says "waiting for approval".
+
 ## Known gaps / next steps
 
 - On small windows planets keep their size, so many services sit closer together (50 on a phone: ~19px apart).
@@ -250,6 +266,6 @@ stages by those words.
 - No startup probe of the token: the first refresh, a second after start, reports a rejected token (error log, `down`).
 - The Docker CI job (`Test Docker image`) runs on GitHub (Linux) and passes; what is still unverified on Linux is the Docker-secrets token file being readable by uid 1000.
 - GalaxyJS loads from `edwson.com` in a synchronous `<script>` in `<head>` (not pinned or bundled); a slow host delays first paint.
-- Only GitHub Actions is supported (the architecture allows Jenkins/GitLab). `/api/dependencies` and
+- Jenkins is not built (GitHub Actions and GitLab CI are supported). `/api/dependencies` and
   `/api/refresh` from the design docs are not built.
 - The 3MB `Trace-*.json.gz` is still in git history (untracked and ignored now).

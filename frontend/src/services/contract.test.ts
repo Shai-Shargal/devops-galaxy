@@ -27,7 +27,7 @@ describe('the backend response, mapped', () => {
   const stateOf = (id: string) => planetStateFor(byId[id], { warmingUp: false, overdue: false })
 
   test('every service maps, in the backend\'s order, with the dependencies the backend sent', () => {
-    assert.deepEqual(services.map((s) => s.id), ['ok', 'failing', 'running', 'queued-stuck', 'waiting', 'no-runs', 'gone', 'flaky'])
+    assert.deepEqual(services.map((s) => s.id), ['ok', 'failing', 'running', 'queued-stuck', 'waiting', 'no-runs', 'gone', 'flaky', 'on-gitlab'])
     assert.deepEqual(byId.ok.dependencies, ['failing'])
     assert.deepEqual(byId.waiting.dependencies, ['ok', 'failing'])
   })
@@ -36,7 +36,7 @@ describe('the backend response, mapped', () => {
     const colours = Object.fromEntries(services.map((s) => [s.id, s.status]))
     assert.deepEqual(colours, {
       ok: 'green', failing: 'red', running: 'orange', 'queued-stuck': 'orange', waiting: 'orange',
-      'no-runs': 'unknown', gone: 'unknown', flaky: 'red'
+      'no-runs': 'unknown', gone: 'unknown', flaky: 'red', 'on-gitlab': 'red'
     })
   })
 
@@ -73,12 +73,23 @@ describe('the backend response, mapped', () => {
     assert.equal('authorEmail' in byId.ok.pipeline!.lastCommit, false, 'the backend serves no email, and the frontend has no field for one')
   })
 
+  test('a GitLab service maps through the same path: source, stages, commit link', () => {
+    const service = byId['on-gitlab']
+    assert.equal(service.dataSource, 'gitlab')
+    assert.equal(stateOf('on-gitlab').kind, 'normal')
+    const run = service.pipeline!.latestRun
+    assert.equal(run.status, 'failed')
+    assert.equal(run.stages.test?.status, 'failed')
+    assert.equal(run.stages.deploy?.status, 'skipped')
+    assert.match(service.pipeline!.lastCommit.url, /^https:\/\/gitlab\.com\/.*\/-\/commit\//)
+  })
+
   test('freshness is measured on the response\'s own clock, and says it is not warming up', () => {
     const freshness = computeFreshness(body)
     assert.equal(freshness.warmingUp, false)
     assert.equal(freshness.refreshIntervalMs, 30_000)
     assert.equal(freshness.dataAgeMs, 0)
-    assert.equal(Object.keys(freshness.serviceAgesMs ?? {}).length, 7, 'every service that was fetched; "gone" never was')
+    assert.equal(Object.keys(freshness.serviceAgesMs ?? {}).length, 8, 'every service that was fetched; "gone" never was')
   })
 })
 

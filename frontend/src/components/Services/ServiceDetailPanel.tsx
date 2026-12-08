@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState, FC, Dispatch, KeyboardEvent, SetStateAction } from 'react'
 import { getUserMessage } from '../../errors'
+import { sourceLabel } from '../../utils/sourceLabel'
 import type { PlanetState } from '../../utils/planetState'
 import type {
   Service,
@@ -271,7 +272,7 @@ const ServiceDetailPanel: FC<ServiceDetailPanelProps> = ({
         {latestRun && <PipelineSection isEditMode={isEditMode} editData={editData} setEditData={setEditData} latestRun={latestRun} />}
 
         {/* Commit Section */}
-        {lastCommit && !isEditMode && <CommitSection lastCommit={lastCommit} />}
+        {lastCommit && !isEditMode && <CommitSection lastCommit={lastCommit} source={service.dataSource} />}
 
         {/* Commit Edit Section */}
         {isEditMode && editData && (
@@ -460,7 +461,7 @@ function PipelineSection({ isEditMode, editData, setEditData, latestRun }: Pipel
 /**
  * CommitSection - Display last commit info
  */
-function CommitSection({ lastCommit }: { lastCommit: LastCommit }) {
+function CommitSection({ lastCommit, source }: { lastCommit: LastCommit; source: string }) {
   return (
     <section className="detail-section">
       <h3>Last Commit</h3>
@@ -479,7 +480,7 @@ function CommitSection({ lastCommit }: { lastCommit: LastCommit }) {
       {lastCommit.url && (
         <div className="detail-row">
           <a href={lastCommit.url} target="_blank" rel="noopener noreferrer">
-            View on GitHub
+            View on {sourceLabel(source)}
           </a>
         </div>
       )}

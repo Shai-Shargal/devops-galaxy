@@ -463,9 +463,98 @@
       },
       "stale": true,
       "error": "GitHub API responded with 502"
+    },
+    {
+      "id": "on-gitlab",
+      "name": "on-gitlab",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://gitlab.com/acme/platform/api",
+      "documentation": "",
+      "dataSource": "gitlab",
+      "dependsOn": [],
+      "status": "red",
+      "lastUpdated": "2026-09-04T12:00:00.000Z",
+      "lastCommit": {
+        "hash": "abc123def456",
+        "message": "Fix API response parsing"
+      },
+      "pipeline": {
+        "serviceId": "on-gitlab",
+        "status": "red",
+        "runState": "completed",
+        "stages": {
+          "build": {
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00.000Z",
+            "completedAt": "2026-09-04T10:05:30.000Z",
+            "duration": 330,
+            "url": "https://gitlab.com/acme/platform/api/-/jobs/1"
+          },
+          "test": {
+            "status": "failed",
+            "startedAt": "2026-09-04T10:00:00.000Z",
+            "completedAt": "2026-09-04T10:05:30.000Z",
+            "duration": 330,
+            "url": "https://gitlab.com/acme/platform/api/-/jobs/1"
+          },
+          "deploy": {
+            "status": "skipped",
+            "startedAt": null,
+            "completedAt": null,
+            "duration": null,
+            "url": "https://gitlab.com/acme/platform/api/-/jobs/1"
+          }
+        },
+        "jobs": [
+          {
+            "name": "compile",
+            "stage": "build",
+            "status": "passed",
+            "startedAt": "2026-09-04T10:00:00.000Z",
+            "completedAt": "2026-09-04T10:05:30.000Z",
+            "duration": 330,
+            "url": "https://gitlab.com/acme/platform/api/-/jobs/1"
+          },
+          {
+            "name": "unit",
+            "stage": "test",
+            "status": "failed",
+            "startedAt": "2026-09-04T10:00:00.000Z",
+            "completedAt": "2026-09-04T10:05:30.000Z",
+            "duration": 330,
+            "url": "https://gitlab.com/acme/platform/api/-/jobs/1"
+          },
+          {
+            "name": "ship",
+            "stage": "deploy",
+            "status": "skipped",
+            "startedAt": null,
+            "completedAt": null,
+            "duration": null,
+            "url": "https://gitlab.com/acme/platform/api/-/jobs/1"
+          }
+        ],
+        "lastCommit": {
+          "hash": "abc123def456",
+          "message": "Fix API response parsing",
+          "author": "Alice Chen",
+          "url": "https://gitlab.com/acme/platform/api/-/commit/abc123def456",
+          "pushedAt": "2026-09-04T09:55:00.000Z"
+        },
+        "runId": 5001,
+        "runNumber": 42,
+        "runUrl": "https://gitlab.com/acme/platform/api/-/pipelines/5001",
+        "branch": "main",
+        "triggeredBy": "alice",
+        "triggeredAt": "2026-09-04T10:00:00.000Z",
+        "completedAt": "2026-09-04T10:05:30.000Z",
+        "totalDuration": 330,
+        "fetchedAt": "2026-09-04T12:00:00.000Z"
+      }
     }
   ],
-  "count": 8,
+  "count": 9,
   "timestamp": "2026-09-04T12:00:00.000Z",
   "refreshIntervalMs": 30000,
   "warmingUp": false

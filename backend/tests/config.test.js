@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadConfig, isLoopbackHost } from '../src/config.js'
+import { loadConfig, isLoopbackHost, refreshIntervalFor } from '../src/config.js'
 
 describe('loadConfig', () => {
   test('defaults for an empty environment', () => {
@@ -201,5 +201,84 @@ describe('STUCK_AFTER_MINUTES', () => {
     for (const bad of ['4', '10081', '0', '-5', '1.5', 'soon']) {
       assert.throws(() => loadConfig({ STUCK_AFTER_MINUTES: bad }), /STUCK_AFTER_MINUTES/, bad)
     }
+  })
+})
+
+describe('GitLab settings', () => {
+  const SECRET = 'glpat-FAKE_FOR_TESTS'
+  const files = (map) => (file) => {
+    if (!(file in map)) throw Object.assign(new Error('nope'), { code: 'ENOENT' })
+    return map[file]
+  }
+
+  test('no token and gitlab.com by default', () => {
+    const c = loadConfig({})
+    assert.equal(c.gitlabToken, null)
+    assert.equal(c.gitlabTokenSource, null)
+    assert.equal(c.gitlabApiUrl, 'https://gitlab.com/api/v4')
+    assert.equal(c.gitlabWebUrl, 'https://gitlab.com')
+  })
+
+  test('GITLAB_TOKEN is read, and GITLAB_TOKEN_FILE wins over it', () => {
+    assert.equal(loadConfig({ GITLAB_TOKEN: ' t ' }).gitlabToken, 't')
+    const c = loadConfig({ GITLAB_TOKEN: 'from-env', GITLAB_TOKEN_FILE: '/s' }, { readFile: files({ '/s': `${SECRET}\n` }) })
+    assert.equal(c.gitlabToken, SECRET)
+    assert.equal(c.gitlabTokenSource, 'file')
+  })
+
+  test('an unusable token file stops the start, naming the GitLab setting and never the content', () => {
+    for (const [content, pattern] of [['', /GITLAB_TOKEN_FILE "\/s" is empty/], [`${SECRET} two`, /GITLAB_TOKEN_FILE "\/s" must contain just the token/]]) {
+      assert.throws(
+        () => loadConfig({ GITLAB_TOKEN_FILE: '/s' }, { readFile: files({ '/s': content }) }),
+        (err) => pattern.test(err.message) && !err.message.includes(SECRET)
+      )
+    }
+    assert.throws(() => loadConfig({ GITLAB_TOKEN_FILE: '/missing' }, { readFile: files({}) }), /GITLAB_TOKEN_FILE "\/missing" could not be read: ENOENT/)
+  })
+
+  test('the two tokens are independent', () => {
+    const c = loadConfig({ GITHUB_TOKEN: 'gh', GITLAB_TOKEN: 'gl' })
+    assert.equal(c.githubToken, 'gh')
+    assert.equal(c.gitlabToken, 'gl')
+    assert.equal(loadConfig({ GITLAB_TOKEN: 'gl' }).githubToken, null)
+  })
+
+  test('a self-hosted API URL loses its trailing slashes, and repository links follow it', () => {
+    const c = loadConfig({ GITLAB_API_URL: 'https://git.example.com/gitlab/api/v4//' })
+    assert.equal(c.gitlabApiUrl, 'https://git.example.com/gitlab/api/v4')
+    assert.equal(c.gitlabWebUrl, 'https://git.example.com/gitlab')
+  })
+
+  test('refuses an API URL that is not http(s), or that carries a user or password (it would be served to browsers)', () => {
+    for (const url of ['git.example.com/api/v4', 'ftp://x/api/v4', 'https://user:secretpw@git.example.com/api/v4', 'https://x/api/v4?private_token=abc']) {
+      assert.throws(
+        () => loadConfig({ GITLAB_API_URL: url }),
+        (err) => /GITLAB_API_URL/.test(err.message) && !/secretpw|abc/.test(err.message),
+        url
+      )
+    }
+  })
+})
+
+describe('refreshIntervalFor: the default depends on who is being asked', () => {
+  const interval = (env, sources) => refreshIntervalFor(loadConfig(env), sources)
+
+  test('GitHub without a token is slow (60 requests an hour), whatever else is tracked', () => {
+    assert.equal(interval({}, ['github']), 300_000)
+    assert.equal(interval({ GITLAB_TOKEN: 'gl' }, ['github', 'gitlab']), 300_000)
+  })
+
+  test('GitHub with a token, or no GitHub services at all, is the normal 30 s', () => {
+    assert.equal(interval({ GITHUB_TOKEN: 'gh' }, ['github', 'gitlab']), 30_000)
+    assert.equal(interval({}, ['gitlab']), 30_000)
+  })
+
+  test('REFRESH_INTERVAL always wins', () => {
+    assert.equal(interval({ REFRESH_INTERVAL: '7000' }, ['gitlab']), 7000)
+    assert.equal(interval({ REFRESH_INTERVAL: '7000' }, ['github']), 7000)
+  })
+
+  test('with no services it keeps the old default', () => {
+    assert.equal(interval({}, []), 300_000)
   })
 })

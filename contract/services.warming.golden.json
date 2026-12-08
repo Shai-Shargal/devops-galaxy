@@ -126,9 +126,24 @@
       "lastCommit": null,
       "pipeline": null,
       "unknownReason": "not_fetched"
+    },
+    {
+      "id": "on-gitlab",
+      "name": "on-gitlab",
+      "description": "Backend API",
+      "team": "Backend",
+      "repository": "https://gitlab.com/acme/platform/api",
+      "documentation": "",
+      "dataSource": "gitlab",
+      "dependsOn": [],
+      "status": "unknown",
+      "lastUpdated": null,
+      "lastCommit": null,
+      "pipeline": null,
+      "unknownReason": "not_fetched"
     }
   ],
-  "count": 8,
+  "count": 9,
   "timestamp": "2026-09-04T12:00:00.000Z",
   "refreshIntervalMs": 30000,
   "warmingUp": true

@@ -201,3 +201,9 @@ describe('planetStateFor: reads the right fields off a service', () => {
     assert.equal(planetStateFor(svc({}), { warmingUp: false, overdue: false }).kind, 'normal')
   })
 })
+
+test('"waiting" is worded for both systems: GitHub holds a run for a reviewer, GitLab for someone to start a job', () => {
+  const waiting = state({ status: 'orange', runState: 'waiting' })
+  assert.match(waiting.detail, /approve or start a step/)
+  assert.doesNotMatch(waiting.detail, /required reviewer/)
+})

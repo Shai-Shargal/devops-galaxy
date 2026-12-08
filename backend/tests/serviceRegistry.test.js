@@ -187,3 +187,39 @@ describe('loadServiceRegistry', () => {
     assert.ok(loadServiceRegistry(file, options).size > 0)
   })
 })
+
+describe('GitLab entries', () => {
+  const both = { supportedSources: ['github', 'gitlab'] }
+  const gl = (over = {}) => valid({ dataSource: 'gitlab', dataSourceId: 'acme/platform/api', ...over })
+
+  test('are accepted, with a default repository link on gitlab.com', () => {
+    const [s] = parseServices({ services: [gl()] }, both)
+    assert.equal(s.dataSource, 'gitlab')
+    assert.equal(s.repository, 'https://gitlab.com/acme/platform/api')
+    assert.equal(s.workflow, undefined)
+  })
+
+  test('the default link follows the configured GitLab', () => {
+    const [s] = parseServices({ services: [gl()] }, { ...both, webUrls: { gitlab: 'https://git.example.com' } })
+    assert.equal(s.repository, 'https://git.example.com/acme/platform/api')
+  })
+
+  test('an explicit repository link is kept', () => {
+    const [s] = parseServices({ services: [gl({ repository: 'https://example.com/x' })] }, both)
+    assert.equal(s.repository, 'https://example.com/x')
+  })
+
+  test('follow GitLab\'s rules, not GitHub\'s: subgroups allowed, "workflow" refused', () => {
+    assert.throws(() => parseServices({ services: [gl({ dataSourceId: 'api' })] }, both), /service "api".*group\/project/)
+    assert.throws(() => parseServices({ services: [gl({ workflow: 'ci.yml' })] }, both), /workflow.*GitHub/)
+    assert.throws(() => parseServices({ services: [valid({ dataSourceId: 'a/b/c' })] }, both), /owner\/repo/)
+  })
+
+  test('are refused when GitLab is not supported, listing what is', () => {
+    assert.throws(() => parse(gl()), /dataSource "gitlab" is not supported \(supported: github\)/)
+  })
+
+  test('a supported source without rules is a programming error, said plainly', () => {
+    assert.throws(() => parseServices({ services: [valid({ dataSource: 'bitbucket' })] }, { supportedSources: ['bitbucket'] }), /no rules for dataSource "bitbucket"/)
+  })
+})

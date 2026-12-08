@@ -129,7 +129,7 @@ export function planetState(input: PlanetStateInput): PlanetState {
     return {
       kind: 'waiting',
       label: 'waiting for approval',
-      detail: `Waiting for approval${duration ? ` for ${duration}` : ''}: a required reviewer or a deployment gate is holding this run.`
+      detail: `Waiting for approval${duration ? ` for ${duration}` : ''}: someone has to approve or start a step before this run can continue.`
     }
   }
   if (input.runState === 'queued') {
